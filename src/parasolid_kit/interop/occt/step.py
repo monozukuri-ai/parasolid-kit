@@ -358,7 +358,7 @@ def write_step(
     effective_limits = result.report.limits if limits is None else limits
     if not isinstance(effective_limits, InteropLimits):
         raise TypeError("limits must be InteropLimits or None")
-    _require_exportable(result)
+    _require_exportable(result, validate=validate)
     path, sidecar_path = _validate_paths(destination, overwrite=overwrite)
 
     target_unit = result.report.options.target_unit
@@ -483,20 +483,26 @@ def write_step(
                 _unlink_temporary(temporary)
 
 
-def _require_exportable(result: OcctConversionResult) -> None:
+def _require_exportable(result: OcctConversionResult, *, validate: bool) -> None:
     report = result.report
-    if report.source_complete and report.conversion_complete and report.occt_valid:
-        return
-    raise _step_error(
-        "step.incomplete_conversion",
-        DiagnosticKind.INCOMPLETE,
-        "STEP export requires a complete source and a complete, valid OCCT conversion",
-        details={
-            "source_complete": report.source_complete,
-            "conversion_complete": report.conversion_complete,
-            "occt_valid": report.occt_valid,
-        },
-    )
+    if not (report.source_complete and report.conversion_complete and report.occt_valid):
+        raise _step_error(
+            "step.incomplete_conversion",
+            DiagnosticKind.INCOMPLETE,
+            "STEP export requires a complete source and a complete, valid OCCT conversion",
+            details={
+                "source_complete": report.source_complete,
+                "conversion_complete": report.conversion_complete,
+                "occt_valid": report.occt_valid,
+            },
+        )
+    if validate and not report.options.measure:
+        # The reimported file is compared with the metrics of the conversion.
+        raise _step_error(
+            "step.unmeasured_conversion",
+            DiagnosticKind.INCOMPLETE,
+            "STEP validation requires a measured OCCT conversion (measure=True)",
+        )
 
 
 def _validate_paths(

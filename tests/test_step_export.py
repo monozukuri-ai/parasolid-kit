@@ -82,6 +82,25 @@ def test_step_export_rejects_incomplete_results_before_runtime_or_output(
     } == ocp_modules_before
 
 
+def test_step_export_validates_only_a_measured_conversion(tmp_path: Path) -> None:
+    result = _fake_result(complete=True)
+    unmeasured = replace(
+        result,
+        report=replace(
+            result.report,
+            options=OcctConversionOptions(source_unit="mm", measure=False),
+            metrics=OcctMetrics(None, None, None),
+        ),
+    )
+    output = tmp_path / "unmeasured.step"
+
+    with pytest.raises(StepExportError) as captured:
+        write_step(unmeasured, output)
+
+    assert captured.value.diagnostic.code == "step.unmeasured_conversion"
+    assert not output.exists()
+
+
 def test_step_export_rejects_an_existing_output_before_optional_runtime(
     tmp_path: Path,
 ) -> None:
@@ -335,6 +354,16 @@ def test_validation_can_only_be_skipped_explicitly(tmp_path: Path) -> None:
     assert exported.report.validation is None
     assert sidecar["validation_requested"] is False
     assert sidecar["validation"] is None
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")
+def test_an_unmeasured_conversion_is_written_unvalidated(tmp_path: Path) -> None:
+    converted = to_occt(make_box_model(), source_unit="mm", measure=False)
+
+    exported = write_step(converted, tmp_path / "unmeasured.step", validate=False)
+
+    assert exported.report.status == "written_unvalidated"
+    assert exported.path.stat().st_size > 0
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")

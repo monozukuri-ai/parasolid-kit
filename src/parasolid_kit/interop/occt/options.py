@@ -74,6 +74,11 @@ class OcctConversionOptions:
     # output edge already carries the measured deviation as its tolerance and
     # a non-fatal ``occt.source_fin_deviation`` diagnostic reports the edges.
     fin_deviation_cap: float | None = None
+    # Measure the built shape (optimal bounding box, surface area, volume) and
+    # compare it with the source metrics. Without it the report carries no
+    # kernel metrics and no ``occt.metric_mismatch`` diagnostic; BRepCheck
+    # still establishes ``occt_valid``.
+    measure: bool = True
 
     def __post_init__(self) -> None:
         for name in ("source_unit", "target_unit"):
@@ -82,7 +87,7 @@ class OcctConversionOptions:
                 supported = ", ".join(UNIT_TO_METRES)
                 raise ValueError(f"{name} must be one of: {supported}")
             object.__setattr__(self, name, cast(LengthUnit, value))
-        for name in ("require_complete", "heal", "partial", "place_instances"):
+        for name in ("require_complete", "heal", "partial", "place_instances", "measure"):
             if not isinstance(getattr(self, name), bool):
                 raise TypeError(f"{name} must be a boolean")
         if not isinstance(self.validation, ValidationTolerances):
@@ -123,6 +128,7 @@ class OcctConversionOptions:
             "partial": self.partial,
             "place_instances": self.place_instances,
             "fin_deviation_cap": self.fin_deviation_cap,
+            "measure": self.measure,
             "validation": self.validation.to_dict(),
             "source_identity": self.source_identity,
         }

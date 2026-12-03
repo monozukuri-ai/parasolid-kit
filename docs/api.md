@@ -611,6 +611,15 @@ The assembly graph and composed source placements come from
 `limits=InteropLimits(max_instances=...)` bounds expansion before body copies
 are constructed. An exceeded budget raises `occt.limit_exceeded` with
 `resource="max_instances"`, including with `partial=True`.
+
+`measure=False` checks the built shape with `BRepCheck` but does not measure
+it: the report's `metrics` are empty, the source metrics are not compared and
+`occt.metric_mismatch` is neither raised nor reported. The optimal bounding
+box and the area and volume integrals take a noticeable share of the
+conversion of a large model; a caller that needs only the shape and its
+validity leaves them out. STEP validation compares the reimported file with
+these metrics, so `write_step` accepts an unmeasured conversion only with
+`validate=False` (`step.unmeasured_conversion` otherwise).
 Unsupported UV/intersection variants, blends with unequal offsets, invalid
 loop topology, unknown orientation, invalid OCCT shapes, and metric mismatches
 raise `OcctConversionError`. In the released packages rational, closed or

@@ -220,6 +220,68 @@ def test_source_length_units_scale_coordinates_area_and_volume() -> None:
     assert isclose(result.report.metrics.volume or 0.0, 24000.0, rel_tol=1.0e-10)
 
 
+def test_measure_option_is_a_validated_boolean() -> None:
+    assert OcctConversionOptions(source_unit="mm").to_dict()["measure"] is True
+    assert OcctConversionOptions(source_unit="mm", measure=False).to_dict()["measure"] is False
+    with pytest.raises(TypeError, match="measure must be a boolean"):
+        OcctConversionOptions(source_unit="mm", measure=1)  # type: ignore[arg-type]
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")
+def test_unmeasured_conversion_builds_the_same_shape_and_reports_no_metrics(monkeypatch) -> None:
+    from parasolid_kit.interop.occt import conversion
+
+    measured = to_occt(make_cylinder_hole_model(), source_unit="mm").to_dict()
+
+    def unexpected(shape: object) -> None:
+        raise AssertionError("an unmeasured conversion measured the shape")
+
+    monkeypatch.setattr(conversion, "validate_and_measure", unexpected)
+    result = to_occt(make_cylinder_hole_model(), source_unit="mm", measure=False)
+    unmeasured = result.to_dict()
+
+    assert result.report.conversion_complete is True
+    assert result.report.occt_valid is True
+    assert unmeasured["report"]["metrics"] == {
+        "bounding_box": None,
+        "surface_area": None,
+        "volume": None,
+    }
+    assert measured["report"]["metrics"]["volume"] is not None
+    measured["report"]["metrics"] = unmeasured["report"]["metrics"]
+    assert unmeasured == measured
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")
+def test_unmeasured_conversion_does_not_compare_the_source_metrics() -> None:
+    model = make_box_model()
+    metrics = BrepMetrics(
+        model.metrics.bounding_box,
+        model.metrics.surface_area,
+        (model.metrics.volume or 0.0) * 2.0,
+    )
+
+    result = to_occt(replace(model, metrics=metrics), source_unit="mm", measure=False)
+
+    assert result.report.conversion_complete is True
+    assert result.report.occt_valid is True
+    assert not any(item.code == "occt.metric_mismatch" for item in result.report.diagnostics)
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")
+def test_unmeasured_conversion_still_rejects_a_shape_brepcheck_rejects(monkeypatch) -> None:
+    from parasolid_kit.interop.occt import conversion
+
+    monkeypatch.setattr(conversion, "shape_is_valid", lambda shape: False)
+
+    with pytest.raises(OcctConversionError) as captured:
+        to_occt(make_box_model(), source_unit="mm", measure=False)
+
+    assert captured.value.diagnostic.code == "occt.invalid_shape"
+    assert captured.value.report is not None
+    assert captured.value.report.occt_valid is False
+
+
 @pytest.mark.skipif(not HAS_OCP, reason="requires the optional OCCT profile")
 def test_source_metric_disagreement_fails_with_measured_partial_report() -> None:
     model = make_box_model()

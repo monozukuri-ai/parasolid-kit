@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `to_occt(..., measure=False)` (`OcctConversionOptions.measure`) leaves the
+  built shape unmeasured: `BRepCheck` still establishes `occt_valid`, the
+  report's metrics are empty and the source metrics are not compared. The
+  optimal bounding box and the area and volume integrals take a noticeable
+  share of the conversion of a large model. The default measures as before.
+  `write_step` validates only a measured conversion and otherwise fails with
+  `step.unmeasured_conversion` before writing; `validate=False` exports it.
+
 - OCCT converts spun surfaces with length-parameterized line profiles across
   unit changes and builds whole spheres and ring tori alongside trimmed faces.
 - `export-step --place-instances` exports assembly occurrences at their stored

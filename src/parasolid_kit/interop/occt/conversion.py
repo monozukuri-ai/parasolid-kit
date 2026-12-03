@@ -73,6 +73,7 @@ from .validation import (
     input_surface_counts,
     input_topology_counts,
     metric_diagnostics,
+    shape_is_valid,
     validate_and_measure,
 )
 
@@ -89,6 +90,7 @@ def to_occt(
     source_identity: str | None = None,
     partial: bool = False,
     place_instances: bool = False,
+    measure: bool = True,
 ) -> OcctConversionResult:
     """Convert the documented subset, reporting bounded UV/intersection approximations.
 
@@ -104,6 +106,12 @@ def to_occt(
     from a root assembly, beside the bodies no instance references; the
     source map follows the copies and names the placing instances. The
     source metrics are compared with the unplaced bodies.
+
+    With ``measure=False`` the built shape is checked with BRepCheck but not
+    measured: the report carries no kernel metrics and the source metrics are
+    not compared. The optimal bounding box and the area and volume integrals
+    take a noticeable share of the conversion of a large model; a caller that
+    only needs the shape leaves them out.
     """
 
     if not isinstance(brep, BrepModel):
@@ -119,6 +127,7 @@ def to_occt(
         source_identity=source_identity,
         partial=partial,
         place_instances=place_instances,
+        measure=measure,
     )
     context = _ConversionContext(brep, options, limits)
     preflight = _preflight_diagnostics(context)
@@ -236,11 +245,14 @@ def to_occt(
         partial_result = bool(built.dropped_faces or built.failed_bodies)
         source_map = _resolve_relations(registry, relations, strict=not partial_result)
         context.source_map = source_map
-        valid, metrics = validate_and_measure(root)
-        context.metrics = metrics
+        if options.measure:
+            valid, metrics = validate_and_measure(root)
+            context.metrics = metrics
+            # The source metrics describe the bodies where they are built.
+            source_metrics = metrics if placement is None else validate_and_measure(built.shape)[1]
+        else:
+            valid, source_metrics = shape_is_valid(root), None
         context.occt_valid = valid
-        # The source metrics describe the bodies where they are built.
-        source_metrics = metrics if placement is None else validate_and_measure(built.shape)[1]
         validation_diagnostics: list[Diagnostic] = []
         if not valid:
             validation_diagnostics.append(
@@ -251,7 +263,7 @@ def to_occt(
                     message="OCCT BRepCheck_Analyzer rejected the converted shape",
                 )
             )
-        if not partial_result:
+        if not partial_result and source_metrics is not None:
             validation_diagnostics.extend(metric_diagnostics(brep, source_metrics, options))
         if partial_result or (options.partial and validation_diagnostics):
             # The source metrics describe the whole model; a partial shape, and
