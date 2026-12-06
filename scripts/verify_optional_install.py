@@ -32,6 +32,8 @@ OPTIONAL_TEST_FILES = (
     "test_occt_conversion.py",
     "test_occt_parametric.py",
     "test_occt_spun.py",
+    "test_occt_rings_and_apexes.py",
+    "test_occt_closed_geometry.py",
     "test_step_export.py",
     "test_geometry_coverage.py",
     "test_preview.py",

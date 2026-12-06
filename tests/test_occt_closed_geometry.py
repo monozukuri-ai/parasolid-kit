@@ -246,6 +246,15 @@ def test_a_fin_trim_a_period_away_from_its_closed_curve_is_wrapped_into_its_rang
     # A trim that crosses the end of the range stays, and its points beyond
     # the end are taken from the curve's start.
     assert builder._wrapped_trim(trim(0.9, 1.2), circle, cylinder, 1e-6) == (0.9, 1.2)
+    from parasolid_kit import Sense, TrimmedCurve, Vector3
+
+    point = Vector3(2.0, 0.0, 1.0)
+    whole = TrimmedCurve(7, point, point, 0.0, 0.0)
+    for sense, expected in ((Sense.POSITIVE, (0.0, 1.0)), (Sense.NEGATIVE, (1.0, 0.0))):
+        builder.curves = {7: SimpleNamespace(sense=sense)}
+        assert builder._wrapped_trim(whole, circle, cylinder, 1e-6) == expected
+        with pytest.raises(ValueError, match="closed curve"):
+            builder._wrapped_trim(whole, arc, cylinder, 1e-6)
     period = builder._closed_period(circle, cylinder, 1e-6)
     assert period == pytest.approx(1.0)
     assert builder._closed_period(arc, cylinder, 1e-6) is None

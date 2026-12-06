@@ -41,6 +41,7 @@ def spcurve(
     patch=None,
     embedded=False,
     include_surface_curves=True,
+    trim_point=None,
     replace_nurbs=False,
 ):
     data = bytearray(general_body(encoding, EMBEDDED if embedded else BASE)[:-4])
@@ -102,6 +103,8 @@ def spcurve(
     # Forward links, repeated SP_CURVE and array types exercise cached definitions.
     for index in (3, 10) if include_surface_curves else ():
         record(137, index, "dpppppcpppf", [*common(index), surface, parameter, original, tolerance])
+    if trim_point is not None:
+        record(133, 20, "dpppppcp" + "f" * 8, [*common(20), 3, *trim_point, *trim_point, 0.0, 0.0])
     if patch is not None:
         record(124, 2, "dpppppcpp", [*common(2), patch.get("nurbs", 12), 13])
         record(
@@ -400,3 +403,22 @@ def test_spcurve_scope_truncation_and_array_limits():
         with pytest.raises(ParseError) as error:
             parser(spcurve(encoding), limits=ParseLimits(max_variable_elements=3))
         assert error.value.diagnostic.code == "limits.exceeded"
+
+
+@pytest.mark.parametrize("encoding", ["x_t", "x_b"])
+def test_equal_parameters_on_a_trim_of_a_surface_seam(encoding):
+    # Cylinder axis -Z, X direction -X. At u=0 the point is one radius along -X.
+    point = (0.013 - 0.011013, -0.019, 0.029)
+
+    def wire(angle):
+        return spcurve(encoding, vertices=(0.0, 0.0, angle, 0.0), cylinder=True, trim_point=point)
+
+    result = read_brep(wire(math.tau))
+    assert result.brep.complete
+    from parasolid_kit import evaluate_curve
+
+    trim = next(c for c in result.brep.curves if c.source.node_index == 20)
+    middle = evaluate_curve(trim, 0.5, model=result.brep).point
+    assert middle.x == pytest.approx(0.013 + 0.011013)
+    with pytest.raises(ParseError, match="closed basis"):
+        read_brep(wire(math.pi))

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read full-turn trims with coincident parameters and points on closed basis
+  curves. OCCT preserves their seam and orientation on single-vertex rings.
+- OCCT checks line and trimmed edge endpoints against the owning body's linear
+  resolution and the tolerances declared on that edge and its individual vertices.
+
 - Two more standard keys read. A transmit file under `SCH_1800000_18007` has a
   profile (`parasolid-1800000-18007-r1`, family `18007`): the revised list
   header of the neighbouring standard keys with the 13006 `BODY` and pointer

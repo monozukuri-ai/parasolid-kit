@@ -598,6 +598,12 @@ def _uses_parametric_topology(model: BrepModel) -> bool:
         )
         if any(
             curves[cid].kind in {CurveKind.CIRCLE, CurveKind.ELLIPSE}
+            or (
+                edge.start_vertex == edge.end_vertex
+                and isinstance(trim := curves[cid].definition, TrimmedCurve)
+                and (basis := curves.get(trim.basis_curve)) is not None
+                and _is_closed_curve(basis.definition)
+            )
             or (isinstance(curves[cid].definition, NurbsCurve) and curves[cid].definition.periodic)
             for cid in curve_ids
             if cid in curves
@@ -825,7 +831,8 @@ def _whole_closed_trim(
     closed basis with coincident points, its parameters a period apart, and
     forbids coincident points on an open basis; such a curve is closed and can
     carry a ring edge without vertices. A surface-parametric basis closes in
-    space where its trim points coincide.
+    space where its trim points coincide. Some transmitters encode a full
+    turn with equal parameters and identical stored points.
     """
 
     definition = curve.definition
@@ -844,7 +851,10 @@ def _whole_closed_trim(
     return (
         isfinite(distance)
         and distance <= context.options.validation.linear_threshold(magnitude)
-        and definition.start_parameter != definition.end_parameter
+        and (
+            definition.start_parameter != definition.end_parameter
+            or definition.start_point == definition.end_point
+        )
     )
 
 

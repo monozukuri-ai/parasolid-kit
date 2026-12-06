@@ -21,15 +21,23 @@ from parasolid_kit.brep import (
     BodyKind,
     CurveGeometry,
     CurveKind,
+    NurbsCurve,
+    PointGeometry,
     Region,
     RegionKind,
     Shell,
     TopologyValidation,
     TrimmedCurve,
+    Vertex,
 )
 from parasolid_kit.interop.errors import OcctConversionError
 from parasolid_kit.interop.occt import to_occt
-from tests._occt_fixtures import _Sources, make_box_model, make_cone_frustum_model
+from tests._occt_fixtures import (
+    _Sources,
+    make_analytic_curve_sheet_model,
+    make_box_model,
+    make_cone_frustum_model,
+)
 from tests.test_occt_isolated_loops import _with_isolated_vertex
 
 pytestmark = pytest.mark.skipif(
@@ -174,3 +182,83 @@ def test_a_wire_body_without_edges_is_left_out_of_a_partial_conversion():
     with pytest.raises(OcctConversionError) as captured:
         to_occt(model, source_unit="mm", require_complete=False)
     assert "has no edges" in captured.value.diagnostic.message
+
+
+@pytest.mark.parametrize("negative", [False, True])
+@pytest.mark.parametrize("equal_parameters", [False, True])
+def test_single_vertex_ring_on_trimmed_circle(negative, equal_parameters):
+    model = _with_whole_trim(make_cone_frustum_model(LOWER, UPPER, HEIGHT), negative=negative)
+    trimmed = model.curves[-1]
+    trim = trimmed.definition
+    if equal_parameters:
+        trim = replace(trim, end_parameter=trim.start_parameter)
+    sources = _Sources(200)
+    vertex = Vertex(1, 1, None, model.bodies[0].source, sources.next("vertex"))
+    model = replace(
+        model,
+        bodies=(replace(model.bodies[0], vertices=(vertex.id,)),),
+        vertices=(vertex,),
+        points=(PointGeometry(1, trim.start_point, vertex.source, sources.next("point")),),
+        curves=(*model.curves[:-1], replace(trimmed, definition=trim)),
+        edges=(replace(model.edges[0], start_vertex=1, end_vertex=1), model.edges[1]),
+        half_edges=tuple(
+            replace(fin, vertex=1) if fin.edge == 1 else fin for fin in model.half_edges
+        ),
+    )
+    result = to_occt(model, source_unit="mm").report
+    assert result.conversion_complete and result.occt_valid
+    assert result.output_topology.to_dict()["faces"] == 3
+    assert result.metrics.volume == pytest.approx(FRUSTUM_VOLUME, rel=1e-9)
+
+
+@pytest.mark.parametrize("kind", [CurveKind.ELLIPSE, CurveKind.NURBS])
+def test_vertexless_equal_parameter_trim_starts_inside_the_basis_range(kind):
+    model = make_analytic_curve_sheet_model(CurveKind.ELLIPSE)
+    basis = model.curves[0]
+    if kind is CurveKind.NURBS:
+        # A closed polygonal spline. The stored trim begins halfway along its first side.
+        corners = (
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (2.0, 1.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 0.0),
+        )
+        spline = NurbsCurve(
+            1,
+            5,
+            3,
+            0,
+            False,
+            True,
+            False,
+            0,
+            corners,
+            (0.0, 1.0, 2.0, 3.0, 4.0),
+            (2, 1, 1, 1, 2),
+            (),
+        )
+        basis = replace(basis, kind=kind, definition=spline)
+        start, parameter, area = Vector3(1.0, 0.0, 0.0), 0.5, 2.0
+    else:
+        start, parameter, area = Vector3(0.0, 4.0, 0.0), pi / 2, 32 * pi
+    trim = replace(
+        basis,
+        id=2,
+        kind=CurveKind.TRIMMED,
+        definition=TrimmedCurve(1, start, start, parameter, parameter),
+    )
+    model = replace(
+        model,
+        curves=(basis, trim),
+        edges=(replace(model.edges[0], curve=2),),
+        half_edges=(replace(model.half_edges[0], curve=2),),
+    )
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    result = to_occt(model, source_unit="mm", measure=False)
+    assert result.report.conversion_complete and result.report.occt_valid
+    properties = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(result.shape, properties, 1e-10)
+    assert properties.Mass() == pytest.approx(area)

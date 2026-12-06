@@ -296,28 +296,6 @@ class ParametricTopologyBuilder(TopologyBuilder):
                 face_ids.append(self.loops[loop_id].face)
         return face_ids
 
-    def _edge_tolerance(self, edge):
-        if edge.tolerance is not None and (not isfinite(edge.tolerance) or edge.tolerance < 0):
-            raise ValueError(f"edge {edge.id} has an invalid source tolerance")
-        return max(
-            Precision.Confusion_s(),
-            (edge.tolerance or self.precision / self.geometry.scale) * self.geometry.scale,
-        )
-
-    def _build_vertices(self):
-        super()._build_vertices()
-        builder = BRep_Builder()
-        for vertex in self.model.vertices:
-            if vertex.id not in self.vertex_shapes:
-                continue
-            tolerance = vertex.tolerance or self.precision / self.geometry.scale
-            if not isfinite(tolerance) or tolerance < 0:
-                raise ValueError(f"vertex {vertex.id} has an invalid tolerance")
-            builder.UpdateVertex(
-                self.vertex_shapes[vertex.id],
-                max(Precision.Confusion_s(), tolerance * self.geometry.scale),
-            )
-
     def _singular_points(self, edge):
         """Singular points (sphere poles, cone apexes) of the surfaces of the faces on an edge."""
         points = []
@@ -1005,6 +983,14 @@ class ParametricTopologyBuilder(TopologyBuilder):
         trim that would straddle the end of the range, keeps its parameters.
         """
         start, end = definition.start_parameter, definition.end_parameter
+        if start == end:
+            period = self._closed_period(curve, evaluated, tolerance)
+            if period is None or definition.start_point != definition.end_point:
+                raise ValueError(
+                    "equal UV trim parameters require a closed curve and coincident points"
+                )
+            negative = self.curves[definition.basis_curve].sense is Sense.NEGATIVE
+            end = start - period if negative else start + period
         lo, hi = min(start, end), max(start, end)
         if self._within_range(curve, lo, hi):
             return start, end
@@ -1082,20 +1068,30 @@ class ParametricTopologyBuilder(TopologyBuilder):
         # Only an edge with its own 3D curve can be split at a surface singularity.
         splittable = False
 
-        def endpoints(q1, q2):
+        def endpoints(q1, q2, *, trimmed=False):
             nonlocal vs, ve
             if vs is None:
                 return
+            if trimmed:
+                tolerances = self._endpoint_tolerances(edge)
+                threshold = self.geometry.options.validation.linear_threshold(
+                    max(ps.XYZ().Modulus(), pe.XYZ().Modulus())
+                )
+            else:
+                tolerances = (BRep_Tool.Tolerance_s(vs), BRep_Tool.Tolerance_s(ve))
+                threshold = 0.0
             if q1.Distance(ps) + q2.Distance(pe) > q1.Distance(pe) + q2.Distance(ps):
                 vs, ve = ve, vs
+                tolerances = tolerances[::-1]
                 self.reversed_edges.add(edge.id)
-            for point, vertex in ((q1, vs), (q2, ve)):
-                if point.Distance(BRep_Tool.Pnt_s(vertex)) > max(
-                    tolerance, BRep_Tool.Tolerance_s(vertex)
-                ):
+            for point, vertex, local in ((q1, vs, tolerances[0]), (q2, ve, tolerances[1])):
+                distance = point.Distance(BRep_Tool.Pnt_s(vertex))
+                if distance > max(tolerance, local, threshold):
                     raise ValueError(
                         f"edge {edge.id} geometry misses its source endpoint tolerance"
                     )
+                if trimmed:
+                    self.geometry.enclose_endpoint(vertex, distance)
 
         fin_trim = None
         blend_curve = None
@@ -1127,8 +1123,6 @@ class ParametricTopologyBuilder(TopologyBuilder):
             curve = self._parameter_curve(support)
             surface = self._surface_geometry(support.surface)
             evaluated = self._support_surface(support.surface)
-            if definition.start_parameter == definition.end_parameter:
-                raise ValueError(f"edge {edge.id} requires distinct UV trim parameters")
             a, b = self._wrapped_trim(definition, curve, evaluated, tolerance)
             period = self._closed_period(curve, evaluated, tolerance)
             q1, q2 = (
@@ -1141,7 +1135,7 @@ class ParametricTopologyBuilder(TopologyBuilder):
             # A trim stored against the parameter direction keeps its end
             # points; the edge range is the same interval, so the vertex at
             # the lower parameter comes first.
-            if vs is None:
+            if edge.start_vertex == edge.end_vertex:
                 # A ring edge without a curve of its own: the FIN closes.
                 if q1.Distance(q2) > tolerance:
                     raise ValueError(f"edge {edge.id} without vertices has an open FIN curve")
@@ -1151,7 +1145,7 @@ class ParametricTopologyBuilder(TopologyBuilder):
                 # built in increasing parameter. The edge therefore follows
                 # the source edge direction when the FIN does both or neither.
                 self.ring_edge_directions[edge.id] = (a < b) is (fin.sense is Sense.POSITIVE)
-            else:
+            if vs is not None:
                 endpoints(q1, q2) if a < b else endpoints(q2, q1)
             samples = [
                 self._trim_uv(curve, min(a, b) + abs(b - a) * k / 32, period) for k in range(33)
@@ -1195,6 +1189,7 @@ class ParametricTopologyBuilder(TopologyBuilder):
                     ve,
                     self.points[self.vertices[edge.start_vertex].point].position,
                     self.points[self.vertices[edge.end_vertex].point].position,
+                    endpoint_tolerances=self._endpoint_tolerances(edge),
                 )
                 builder = None
                 splittable = True
@@ -1204,8 +1199,6 @@ class ParametricTopologyBuilder(TopologyBuilder):
                 # surface over the stored interval.
                 if trimmed_parameter:
                     trim, definition = trimmed_parameter
-                    if trim.start_parameter == trim.end_parameter:
-                        raise ValueError(f"edge {edge.id} requires distinct UV trim parameters")
                     curve = self._parameter_curve(definition)
                     surface = self._surface_geometry(definition.surface)
                     evaluated = self._support_surface(definition.surface)
@@ -1236,6 +1229,8 @@ class ParametricTopologyBuilder(TopologyBuilder):
                     raise ValueError(f"edge {edge.id} on a surface parameter curve is open")
                 if vs is not None:
                     endpoints(q1, q2)
+                if trimmed_parameter and edge.start_vertex == edge.end_vertex and start > end:
+                    self.reversed_edges.add(edge.id)
                 if self._within_range(curve, a, b):
                     builder = (
                         BRepBuilderAPI_MakeEdge(curve, surface, a, b)
@@ -1263,7 +1258,7 @@ class ParametricTopologyBuilder(TopologyBuilder):
                 self.operations.append("surface_parametric_curve_3d_approximation")
             elif isinstance(definition, TrimmedCurve):
                 basis = self.curves[definition.basis_curve]
-                curve = self._curve_geometry(basis.id)
+                curve = self.geometry.trim_basis(self._curve_geometry(basis.id), definition)
                 splittable = True
                 a, b = definition.start_parameter, definition.end_parameter
                 if isinstance(basis.definition, IntersectionCurve):
@@ -1280,17 +1275,21 @@ class ParametricTopologyBuilder(TopologyBuilder):
                         raise ValueError(
                             f"trimmed edge {edge.id} parameter disagrees with its source point"
                         )
+                equal = definition.start_parameter == definition.end_parameter
+                descending = definition.start_parameter > definition.end_parameter or (
+                    equal and basis.sense is Sense.NEGATIVE
+                )
                 if curve.IsPeriodic():
                     # On a closed basis the trim is the arc that follows the
                     # source parameter direction from start to end.
-                    if definition.start_parameter > definition.end_parameter:
+                    if descending:
                         a, b = b, a
                     if b <= a:
                         b += curve.Period()
                 else:
                     a, b = sorted((a, b))
-                endpoints(curve.Value(a), curve.Value(b))
-                if vs is None and definition.start_parameter > definition.end_parameter:
+                endpoints(curve.Value(a), curve.Value(b), trimmed=True)
+                if edge.start_vertex == edge.end_vertex and descending:
                     # A ring edge on the whole of a basis of negative sense:
                     # the trim runs down its parameter, the built edge up it.
                     self.reversed_edges.add(edge.id)
@@ -1348,7 +1347,7 @@ class ParametricTopologyBuilder(TopologyBuilder):
     def _half_edge_forward(self, half_edge):
         """Whether the half-edge runs along the parameter of its built edge."""
         edge = self.edges[half_edge.edge]
-        if half_edge.vertex is None:
+        if half_edge.vertex is None or edge.start_vertex == edge.end_vertex:
             if edge.curve is not None:
                 forward = half_edge.sense is self.curves[edge.curve].sense
             elif edge.id in self.ring_edge_directions:

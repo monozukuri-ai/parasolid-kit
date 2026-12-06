@@ -141,6 +141,8 @@ class GeometryFactory:
         end_vertex: object,
         start_position: Vector3,
         end_position: Vector3,
+        *,
+        endpoint_tolerances: tuple[float, float] | None = None,
     ) -> object:
         from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 
@@ -157,10 +159,20 @@ class GeometryFactory:
         tolerance = self.options.validation.linear_threshold(segment_length)
         if segment_length <= tolerance:
             raise ValueError("line edge endpoints must be distinct")
-        for name, point in (("start", start), ("end", end)):
+        if endpoint_tolerances is None:
+            from OCP.BRep import BRep_Tool
+
+            endpoint_tolerances = (
+                BRep_Tool.Tolerance_s(start_vertex),
+                BRep_Tool.Tolerance_s(end_vertex),
+            )
+        for name, point, local in (
+            ("start", start, endpoint_tolerances[0]),
+            ("end", end, endpoint_tolerances[1]),
+        ):
             offset = tuple(value - base for value, base in zip(point, origin, strict=True))
             distance = _magnitude(_cross(offset, direction)) / direction_magnitude
-            if distance > tolerance:
+            if distance > max(tolerance, local):
                 raise ValueError(
                     f"line edge {name} vertex is {distance:g} target units off its curve"
                 )
@@ -178,6 +190,7 @@ class GeometryFactory:
         end_position: Vector3 | None,
         *,
         resolve_basis: Callable[[int], object],
+        endpoint_tolerances: tuple[float, float] | None = None,
     ) -> object:
         """Build one exact finite or periodic edge from a mapped curve definition."""
 
@@ -192,13 +205,24 @@ class GeometryFactory:
                 or end_position is None
             ):
                 raise ValueError("trimmed curve edge must have two endpoint vertices")
-            self._validate_trimmed_endpoints(definition, start_position, end_position)
+            from OCP.BRep import BRep_Tool
+
+            if endpoint_tolerances is None:
+                endpoint_tolerances = (
+                    BRep_Tool.Tolerance_s(start_vertex),
+                    BRep_Tool.Tolerance_s(end_vertex),
+                )
+            self._validate_trimmed_endpoints(
+                definition, start_position, end_position, endpoint_tolerances
+            )
             self._validate_parameter_points(
                 curve,
                 (float(curve.FirstParameter()), float(curve.LastParameter())),
                 start_position,
                 end_position,
                 role="trimmed curve",
+                endpoint_tolerances=endpoint_tolerances,
+                vertices=(start_vertex, end_vertex),
             )
             builder = BRepBuilderAPI_MakeEdge(
                 curve,
@@ -278,20 +302,38 @@ class GeometryFactory:
                 isfinite(value) for value in (definition.start_parameter, definition.end_parameter)
             ):
                 raise ValueError("trimmed curve parameters must be finite")
-            if definition.start_parameter == definition.end_parameter:
-                raise ValueError("trimmed curve parameters must be distinct")
-            basis = resolve_basis(definition.basis_curve)
+            basis = self.trim_basis(resolve_basis(definition.basis_curve), definition)
             scale = self._curve_parameter_scale(basis)
             return Geom_TrimmedCurve(
                 basis,
                 definition.start_parameter * scale,
-                definition.end_parameter * scale,
+                definition.start_parameter * scale + basis.Period()
+                if definition.start_parameter == definition.end_parameter
+                else definition.end_parameter * scale,
                 True,
                 True,
             )
         if isinstance(definition, NurbsCurve):
             return self.nurbs_curve(definition)
         raise ValueError(f"unsupported exact curve definition: {type(definition).__name__}")
+
+    @staticmethod
+    def trim_basis(basis, trim):
+        """Use the periodic form of a closed spline when a whole turn crosses its seam."""
+        from OCP.Geom import Geom_BSplineCurve
+
+        if (
+            trim.start_point == trim.end_point
+            and isinstance(basis, Geom_BSplineCurve)
+            and basis.IsClosed()
+        ):
+            basis = basis.Copy()
+            basis.SetPeriodic()
+        if trim.start_parameter == trim.end_parameter and (
+            not basis.IsPeriodic() or trim.start_point != trim.end_point
+        ):
+            raise ValueError("equal trim parameters require a periodic basis and coincident points")
+        return basis
 
     def _curve_parameter_scale(self, curve: object) -> float:
         """Parameter multiplier for a uniform change of length unit, including trimmed bases."""
@@ -1167,13 +1209,14 @@ class GeometryFactory:
         curve: TrimmedCurve,
         start: Vector3,
         end: Vector3,
+        endpoint_tolerances: tuple[float, float],
     ) -> None:
         tolerance = self.options.validation.linear_threshold(
             _magnitude(tuple(value * self.scale for value in start))
         )
-        for name, actual, expected in (
-            ("start", start, curve.start_point),
-            ("end", end, curve.end_point),
+        for name, actual, expected, local in (
+            ("start", start, curve.start_point, endpoint_tolerances[0]),
+            ("end", end, curve.end_point, endpoint_tolerances[1]),
         ):
             distance = _magnitude(
                 tuple(
@@ -1181,7 +1224,7 @@ class GeometryFactory:
                     for left, right in zip(actual, expected, strict=True)
                 )
             )
-            if distance > tolerance:
+            if distance > max(tolerance, local):
                 raise ValueError(f"trimmed curve {name} point differs from its topological vertex")
         self._validate_distinct_endpoints(start, end, role="trimmed curve")
 
@@ -1229,22 +1272,37 @@ class GeometryFactory:
         end: Vector3,
         *,
         role: str,
+        endpoint_tolerances: tuple[float, float] = (0.0, 0.0),
+        vertices: tuple[object, object] | None = None,
     ) -> None:
         scale = max(
             _magnitude(tuple(value * self.scale for value in start)),
             _magnitude(tuple(value * self.scale for value in end)),
         )
         tolerance = self.options.validation.linear_threshold(scale)
-        for name, parameter, expected in (
-            ("start", parameters[0], start),
-            ("end", parameters[1], end),
+        distances = []
+        for name, parameter, expected, local in (
+            ("start", parameters[0], start, endpoint_tolerances[0]),
+            ("end", parameters[1], end, endpoint_tolerances[1]),
         ):
             distance = _point_distance(curve.Value(parameter), self.point(expected))
-            if distance > tolerance:
+            if distance > max(tolerance, local):
                 raise ValueError(
                     f"{role} {name} parameter differs from its source point by "
                     f"{distance:g} target units"
                 )
+            distances.append(distance)
+        if vertices is not None:
+            for vertex, distance in zip(vertices, distances, strict=True):
+                self.enclose_endpoint(vertex, distance)
+
+    @staticmethod
+    def enclose_endpoint(vertex, distance):
+        """OCCT requires the shared vertex to enclose the accepted curve endpoint."""
+        from OCP.BRep import BRep_Builder, BRep_Tool
+
+        if distance > BRep_Tool.Tolerance_s(vertex):
+            BRep_Builder().UpdateVertex(vertex, distance)
 
     def _validate_frame(
         self,

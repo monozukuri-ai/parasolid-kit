@@ -736,3 +736,21 @@ def test_spun_surface_revolves_its_profile_about_the_spin_axis():
     ):
         with pytest.raises(ValueError, match=message):
             factory.surface3d(bad, **resolve)
+
+
+def test_parametric_box_uses_the_source_body_resolution_on_line_edges():
+    model = uv_box(model=make_box_model(0.04, 0.03, 0.02))
+    # Parallel offset of a single line, in metres. The vertices and faces keep their positions.
+    line = model.curves[1]
+    point = line.definition.point
+
+    def shifted(offset):
+        geometry = replace(line.definition, point=replace(point, z=point.z + offset))
+        return replace(
+            model, curves=(model.curves[0], replace(line, definition=geometry), *model.curves[2:])
+        )
+
+    report = to_occt(shifted(3.3e-9), source_unit="m").report
+    assert report.conversion_complete and report.occt_valid
+    with pytest.raises(OcctConversionError, match="off its curve"):
+        to_occt(shifted(3.3e-8), source_unit="m")
