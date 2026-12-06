@@ -38,7 +38,7 @@ def test_user_words_are_retained_per_visible_node(encoding):
     parser = parse_xt if encoding == "x_t" else parse_xb
     document = parser(point_with_user_word(encoding))
     assert document.header.user_field_size == 1
-    assert document.schema_resolution.profile_id == "onshape-sch30000-r3"
+    assert document.schema_resolution.profile_id == "onshape-sch30000-r4"
     assert document.nodes[0].node_type == 29
     assert document.nodes[0].user_fields == (777,)
     assert document.nodes[0].to_dict()["user_fields"] == [777]

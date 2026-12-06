@@ -46,7 +46,7 @@ reviewed definitions, not the bytes or geometric correctness of an input.
 
 | Exact internal key | Profile / revision | Base types / field groups | Canonical SHA-256 |
 |---|---|---|---|
-| `SCH_3000000_30000` | `onshape-sch30000-r3` / 3 | 44 / 356 | `67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb4255b153960b7bf4` |
+| `SCH_3000000_30000` | `onshape-sch30000-r4` / 4 | 50 / 428 | `92568f54104ca787ce2f5c152403b4438a100c0f026634f96147c9c2c6ef1cda` |
 | `SCH_1300000_13006` | `onshape-sch13006-r6` / 6 | 40 / 327 | `2748e9f9c28fa32b59edb9e0b16fea7a976ad081f698dd3d098d9cbd17e08fbb` |
 | `SCH_3000310_30000_13006` | `icad-sch30000-13006-r6` / 6 | 43 / 366 | `29d58f5c4aba74913689b9034b0532a17601bb660fafc01d21692ef5330f4f8e` |
 | `SCH_3401212_34101_13006` | `icad-sch34101-13006-r3` / 3 | 40 / 320 | `595a8848c2b7730367bb41bbe75332c79c9038eb56accc7ee785ca9742a37de7` |
@@ -106,6 +106,7 @@ reviewed definitions, not the bytes or geometric correctness of an input.
 | `SCH_1200000_12006` | `solidworks-1200000-12006-r2` / 2 | 42 / 355 | `32c0ed77f0c30c31f226521bf7a7b103c14cdbc722f36abb2049e8ecc070246b` |
 | `SCH_1200000_12103` | `cadexchanger-1200000-12103-r1` / 1 | 37 / 320 | `c85519111531174eaed40542cefbc03f044c3d12784f8f6e06719fc571f36f35` |
 | `SCH_1600000_16004` | `nx-1600000-16004-r1` / 1 | 30 / 246 | `ac2c24ed9b802285a17fd6cbb20805944442363d831ba6aaf40578de1bed2590` |
+| `SCH_1800000_18007` | `parasolid-1800000-18007-r1` / 1 | 39 / 324 | `f2fa0b044f1afb0f8c8251769bd8f37298b500a50f60bc88a4728ae9db776066` |
 | `SCH_2600169_25001` | `inventor-2600169-25001-r2` / 2 | 45 / 394 | `6852a4b03ad92ed762ea6c5b773c46ea7daac3bc43a98ebba7a8f5a4ee6dac80` |
 | `SCH_3100000_31001` | `parasolid-3100000-31001-r1` / 1 | 39 / 306 | `2887c464c9c858fe3f369daff35a37a69be5ad550e4a48808bb86870e5f1f52d` |
 | `SCH_3701153_37102` | `feko-3701153-37102-r1` / 1 | 27 / 230 | `8fb4f530b0f8fa7eb1784078d3cb2d5ba969bc7672382dd0897030f7148f2c97` |
@@ -182,13 +183,14 @@ families; this table is checked against it.
 | `15003` | 44 / 377 | `icad-1500000-15003-r4` | none | `33334d2be52cbbdb296d0f3819ee264c7cd1afa2ed686d189eb824d65c4491a5` |
 | `16004` | 30 / 246 | `nx-1600000-16004-r1` | none | `a735b30e1daef6a0c1c1ec313e26e93915c3592fee3dc967341dcf47723cd6de` |
 | `16100` | 39 / 311 | `icad-1700000-16100-r2` | none | `95552b33d166be3fac54cda9879e23f7b054509765df97c13232c1ab79d6702b` |
+| `18007` | 39 / 324 | `parasolid-1800000-18007-r1` | none | `01df0b7ae20fd9a27af40cc90701a47772ddeabd3a0299cbb4ec96e2759dddec` |
 | `19008` | 47 / 413 | `icad-1901000-19008-r2` | none | `2591621e918f8c27d799f5f293e77a629d79eb3dfbd21b14de1c556f62f5d012` |
 | `20000` | 50 / 442 | `icad-2401000-20000-r5` | none | `634099345cb0fb2a718c91967da181b15c2bd66a91e1e326bb9f446dd88b97a3` |
 | `25001` | 45 / 394 | `inventor-2600169-25001-r2` | none | `87c5a04f16feee0c6ed248c7986e3545cb40ec146483c182a686e3710d84ee95` |
 | `26105` | 38 / 336 | `icad-2601000-26105-r1` | none | `e9853d8913065b3d67a7f92166b844553a7c362ac2f29354c19fe2eb6169a9de` |
 | `28002` | 41 / 370 | `icad-2800000-28002-r1` | none | `6d6dad26be6666a889d408ef28148864d6c37d22614a683d6a1ab8bd9d252734` |
 | `28101` | 29 / 254 | `icad-2901000-28101-r3` | none | `8597582e6c5884a5ccc8745682fc724520ee9be52f66ba5165e53b6116ed656f` |
-| `30000` | 44 / 356 | `onshape-sch30000-r3` | none | `a647445d2220d16319cdbe07255da15da80e093d0ab885526f8209cb66228698` |
+| `30000` | 50 / 428 | `onshape-sch30000-r4` | none | `2fe5c3c5497e978d6a50b09eb833a46bd55b7bfceb75a1d8901fed6580b99bee` |
 | `31001` | 39 / 306 | `parasolid-3100000-31001-r1` | none | `b99802a45c83b123c5acab4eec5eeafac025ce53b78acda5063218e404c113b8` |
 | `32001` | 31 / 263 | `icad-3200000-32001-r2` | none | `eb36667e08f5c5344b69bef13b960a3f654b553c4818de8d865464863348f9d9` |
 | `33103` | 25 / 219 | `icad-3301000-33103-r1` | none | `0f378a23e4fa883b08c32b64b08e1b69dd2723f9e5f11c62761b24e22e24082b` |
@@ -253,7 +255,7 @@ released packages retain it as an explicitly partial surface). Delta streams
 remain unsupported. See
 [SolidWorks partitions](solidworks-partitions.md) for the local evidence.
 
-For V30, default parsing uses `onshape-sch30000-r3` revision 3 only for the exact internal
+For V30, default parsing uses `onshape-sch30000-r4` revision 4 only for the exact internal
 key `SCH_3000000_30000`. Its coverage is `verified_subset`: Onshape V30 text and
 neutral binary exports, zero user fields, and single-solid boxes, prisms,
 cylinders, through-holes, spheres, verified solids with elliptical edges, and
@@ -262,8 +264,11 @@ The same producer with a different modeller/key
 component is not selected. See [profile provenance](builtin-profiles.md) for
 sources, canonical hash, covered types, and local evidence.
 
-The V30 built-in raw decoder covers 44 types / 356 field groups. Revision 3
+The V30 built-in raw decoder covers 50 types / 428 field groups. Revision 3
 adds cone/torus, trimmed and intersection curves, SP_CURVE and NURBS dependencies.
+Revision 4 adds the assembly structure and the blend and swept surfaces that
+an assembly saved by another producer under the same key carries (see
+[standard keys of schemas 18007 and 30000](builtin-profiles.md#standard-keys-of-schemas-18007-and-30000)).
 A local complex model passes full raw/B-Rep comparison with an exact caller
 catalog. See the [parametric viewer report](v30-parametric-viewer.md) for
 conversion and display evidence, approximation limits and source-unit handling.

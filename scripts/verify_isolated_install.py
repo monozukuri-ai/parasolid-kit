@@ -42,9 +42,9 @@ from parasolid_kit import (
     InMemorySchemaProvider, SchemaError, compare_documents, write_xb,
 )
 expected_profile = {
-    "kind": "builtin", "profile_id": "onshape-sch30000-r3", "profile_revision": 3,
+    "kind": "builtin", "profile_id": "onshape-sch30000-r4", "profile_revision": 4,
     "schema_key": "SCH_3000000_30000", "coverage": "verified_subset",
-    "profile_sha256": "67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb4255b153960b7bf4",
+    "profile_sha256": "92568f54104ca787ce2f5c152403b4438a100c0f026634f96147c9c2c6ef1cda",
 }
 expected_profiles = {expected_profile["schema_key"]: expected_profile}
 for key, profile_id, revision, digest in (

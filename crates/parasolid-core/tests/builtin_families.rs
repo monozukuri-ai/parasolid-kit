@@ -37,10 +37,10 @@ fn family_digest(family_id: &str, members: &[FamilyMember], base: &[FamilyMember
 #[test]
 fn every_exact_key_belongs_to_one_derived_family() -> support::Result<()> {
     let registry = BuiltinProfileRegistry::compiled()?;
-    // Twenty-two standard families (8008 … 37102) and twenty embedded
-    // families (15003-13006 … 37102-13006) are derived from the 63 exact profiles.
-    assert_eq!(registry.profiles().len(), 63);
-    assert_eq!(registry.families().len(), 42);
+    // Twenty-three standard families (8008 … 37102) and twenty embedded
+    // families (15003-13006 … 37102-13006) are derived from the 64 exact profiles.
+    assert_eq!(registry.profiles().len(), 64);
+    assert_eq!(registry.families().len(), 43);
     let mut covered = 0;
     for profile in registry.profiles() {
         for key in profile.accepted_schema_keys() {
@@ -147,7 +147,7 @@ fn producer_families_merge_the_expected_members() -> support::Result<()> {
             "solidworks-2800209-28002-13006-r3",
         ]
     );
-    assert_eq!(members("30000")?, ["onshape-sch30000-r3"]);
+    assert_eq!(members("30000")?, ["onshape-sch30000-r4"]);
     assert_eq!(
         members("13006")?,
         [

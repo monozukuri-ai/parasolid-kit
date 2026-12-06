@@ -3,21 +3,21 @@
 The [SolidWorks partition profile](solidworks-partitions.md) documents the
 additional exact V37 key, WORLD base layout, local validation and delta boundary.
 
-Fifty-nine exact profiles are registered for default parsing, and 38 schema
+Sixty-four exact profiles are registered for default parsing, and 43 schema
 families are derived from them. The complete internal stream key must match; a caller-selected provider always takes priority. The
 [shared support matrix](format-support.md#supported-profiles) records their
 current identities and separate raw, B-Rep, independent-geometry, conversion,
 and saved-state evidence. The campaign results below retain their original
-scope and failures. The current V30 profile has revision-3 identity:
+scope and failures. The current V30 profile has revision-4 identity:
 
 ```json
 {
   "kind": "builtin",
-  "profile_id": "onshape-sch30000-r3",
-  "profile_revision": 3,
+  "profile_id": "onshape-sch30000-r4",
+  "profile_revision": 4,
   "schema_key": "SCH_3000000_30000",
   "coverage": "verified_subset",
-  "profile_sha256": "67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb4255b153960b7bf4"
+  "profile_sha256": "92568f54104ca787ce2f5c152403b4438a100c0f026634f96147c9c2c6ef1cda"
 }
 ```
 
@@ -1584,3 +1584,45 @@ Authored X_T/X_B fixtures cover both forms with unchanged and edited
 declarations, null turns and gaps, both handedness values, application user
 fields, the owning B-surface and B-curve, and a field-names array; a curve-form
 record written under 163, or a surface-form record under 184, fails closed.
+
+## Standard keys of schemas 18007 and 30000
+
+Transmit files written under two more standard keys carried a schema that no
+profile declared, or node types its profile did not declare. One exact profile
+is added and one is revised. Each declared type keeps its reviewed 13006
+layout or an edit stated below; transmit files of these keys, which failed
+with the 0.4.1 release, read to their terminators and map complete B-Reps.
+The files are not redistributed.
+
+| Exact key | Profile | Change | Observed in |
+|---|---|---|---|
+| `SCH_1800000_18007` | `parasolid-1800000-18007-r1` | new profile | a transmit file under the key |
+| `SCH_3000000_30000` | `onshape-sch30000-r4` | ASSEMBLY (10), INSTANCE (11), BLENDED_EDGE (56), BLEND_BOUND (59), SWEPT_SURF (67), TRANSFORM (100) | an assembly saved by another producer under the key |
+
+- Schema 18007 lies between the standard keys of schemas 16100 and 19008.
+  Both write `LIST` with the revised header; 19008 also appends the index
+  origin and three index maps to `BODY` and an index origin to
+  `POINTER_LIS_BLOCK`. The file reads to its terminator with the revised
+  `LIST` and the 13006 `BODY` (23 fields) and `POINTER_LIS_BLOCK`, and with no
+  other combination of the two revisions' layouts of those three types. Other
+  builds of the schema resolve through the family `18007`.
+- Under schema 30000 `ASSEMBLY` carries the mesh and polyline construction
+  lists after its seventh field (19 fields), as it does under the standard
+  key of schema 28101 and as `BODY` of this profile does. The assembly reads
+  to its terminator with that layout, and with neither the 13006 layout (17
+  fields) nor the one of later revisions that appends the mesh offset
+  reference (20 fields). `INSTANCE`, `TRANSFORM`, `BLENDED_EDGE`,
+  `BLEND_BOUND` and `SWEPT_SURF` keep their reviewed 13006 layouts, which
+  streams of earlier and later schema revisions carry unchanged.
+- The V30 roles are wire ordinals of the reviewed layouts. The two lists
+  inserted into `ASSEMBLY` move its later fields, so the mapper finds the
+  assembly's roles by their reviewed names; the blend and swept surfaces take
+  the surface role as they do under the 13006 profiles. Revision 4 changes no
+  layout of revision 3: documents that resolved through revision 3 decode and
+  map to the same values, with the new profile identity.
+
+Public Rust and Python tests state the 18007 layouts and those of the added
+V30 types, author a wire body with a list header under the 18007 key and
+another build of its schema, and an assembly that places a wire body under the
+30000 key and another build, in X_T and X_B, and check the mapped body, the
+assembly, its instance and the transform.

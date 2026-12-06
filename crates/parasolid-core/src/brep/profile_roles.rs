@@ -8,7 +8,7 @@ use crate::{
 
 // Independently pin the definition revision reviewed with these semantic roles.
 const ROLE_PROFILE_SHA256: &str =
-    "67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb4255b153960b7bf4";
+    "92568f54104ca787ce2f5c152403b4438a100c0f026634f96147c9c2c6ef1cda";
 const ROLE_BASE_SHA256: &str = "2748e9f9c28fa32b59edb9e0b16fea7a976ad081f698dd3d098d9cbd17e08fbb";
 const ROLE_EMBEDDED_SHA256: &str =
     "29d58f5c4aba74913689b9034b0532a17601bb660fafc01d21692ef5330f4f8e";
@@ -35,8 +35,8 @@ impl RoleAccess {
                 schema_key,
                 coverage,
                 profile_sha256,
-            } if profile_id == "onshape-sch30000-r3"
-                && *profile_revision == 3
+            } if profile_id == "onshape-sch30000-r4"
+                && *profile_revision == 4
                 && schema_key == "SCH_3000000_30000"
                 && key == schema_key
                 && *coverage == BuiltinProfileCoverage::VerifiedSubset
@@ -144,7 +144,7 @@ impl RoleAccess {
                 if family
                     .members()
                     .iter()
-                    .any(|member| member.profile_id == "onshape-sch30000-r3")
+                    .any(|member| member.profile_id == "onshape-sch30000-r4")
                 {
                     // V30 roles are wire ordinals of that single reviewed layout set.
                     if family.members().len() != 1 {
@@ -234,6 +234,15 @@ impl RoleAccess {
                 node.fields.get(1)
             }
             Self::OnshapeSch30000 if node.node_type == 41 && role == "hvec" => node.fields.get(2),
+            // V30 inserts the mesh and polyline construction lists into the
+            // reviewed 13006 assembly layout, so the assembly's roles are found
+            // by their reviewed names instead of the 13006 ordinals.
+            Self::OnshapeSch30000 if node.node_type == 10 => field_roles(10)
+                .iter()
+                .find(|(name, _, _, _)| *name == role)
+                .and_then(|(_, _, name, _)| {
+                    node.fields.iter().find(|f| f.definition.name == *name)
+                }),
             Self::OnshapeSch30000 => field_roles(node.node_type)
                 .iter()
                 .find(|(name, _, _, _)| *name == role)
@@ -292,7 +301,7 @@ impl RoleAccess {
 
     pub(super) fn is_surface(self, node: &RawNode) -> bool {
         match self {
-            Self::OnshapeSch30000 => matches!(node.node_type, 50..=54 | 124),
+            Self::OnshapeSch30000 => matches!(node.node_type, 50..=54 | 56 | 59 | 67 | 124),
             Self::Sch13006 => {
                 matches!(node.node_type, 50..=54 | 56 | 59 | 60 | 67 | 68 | 124)
                     || is_embedded_mesh(node)
@@ -1194,6 +1203,8 @@ mod tests {
                 assert!(unique.insert(role));
                 let ordinal = if definition.node_type == 41 && *role == "hvec" {
                     2 // V30 inserts a limit-state character before its points.
+                } else if definition.node_type == 10 && *ordinal >= 7 {
+                    *ordinal + 2 // V30 inserts the mesh and polyline lists.
                 } else {
                     *ordinal
                 };
@@ -1201,7 +1212,8 @@ mod tests {
                 assert_eq!(field.name, *name, "type {} / {role}", definition.node_type);
                 assert_eq!(field.field_type.code(), *code);
                 let count = match (definition.node_type, *role) {
-                    (38, "surface") => 2,
+                    (38, "surface") | (56, "surface" | "range" | "thumb_weight" | "boundary") => 2,
+                    (100, "rotation_matrix") => 9,
                     (40 | 41, "hvec")
                     | (45 | 127 | 128, _)
                     | (79, "string")
@@ -1217,7 +1229,7 @@ mod tests {
                 assert!(field.transmitted);
             }
         }
-        assert_eq!(mapped_types, 38);
+        assert_eq!(mapped_types, 44);
         Ok(())
     }
 }

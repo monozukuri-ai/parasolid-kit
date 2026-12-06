@@ -15,6 +15,8 @@
 //! with its mesh offset reference and `INTERSECTION` with its data pointer.
 //! Schema 12103 keeps the reviewed 13006 layouts: a transmit file of that key
 //! reads to its terminator with them and not with the 12006 `ATTRIB_DEF`.
+//! Schema 18007 takes the list edit of the neighbouring standard keys (16100
+//! and 19008) and keeps the 13006 `BODY` and pointer block, which 19008 edits.
 //! Schema 37102 takes the edits that embedded 37102 streams carry against
 //! base 13006. The multi-part transmit block (176) of schema 25001 is the
 //! layout later embedded streams declare in full, without the mesh offset
@@ -90,6 +92,12 @@ const PARASOLID_9003: &[(u16, &[Edit])] = &[
     (80, ATTRIB_DEF_12006),
     (135, CURVE_DATA_9008),
 ];
+
+// A transmit file written under the standard key of schema 18007 reads to
+// its terminator with the list layout that the standard keys of 16100 and
+// 19008 share and with the 13006 BODY and pointer block, and with no other
+// combination of those two revisions' BODY, list and pointer block layouts.
+const SCHEMA_18007: &[(u16, &[Edit])] = &[(70, LIST)];
 
 // Embedded 25001 streams declare BODY as the 28002 edit without the boundary
 // mesh: the owner pointer of the 13006 layout is replaced and six fields are
@@ -346,6 +354,22 @@ pub(crate) const PROFILES: &[LegacySpec] = &[
             edits: &[(70, LIST)],
         },
         producer: "NX (unigraphics) transmit files, Parasolid 16.0",
+    },
+    LegacySpec {
+        profile: ProfileSpec {
+            key: "SCH_1800000_18007",
+            id: "parasolid-1800000-18007-r1",
+            revision: 1,
+            sha256: "f2fa0b044f1afb0f8c8251769bd8f37298b500a50f60bc88a4728ae9db776066",
+            schema: "18007",
+            // The node types of a transmit file written under this key.
+            types: &[
+                12, 13, 14, 15, 16, 17, 18, 19, 29, 30, 31, 38, 40, 41, 45, 50, 51, 52, 54, 67, 70,
+                74, 79, 80, 81, 83, 84, 98, 124, 125, 126, 127, 128, 133, 134, 135, 136, 137, 141,
+            ],
+            edits: SCHEMA_18007,
+        },
+        producer: "Transmit files under the standard key, Parasolid 18.0",
     },
     LegacySpec {
         profile: ProfileSpec {

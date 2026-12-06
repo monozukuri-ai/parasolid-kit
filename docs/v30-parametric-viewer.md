@@ -1,7 +1,9 @@
 # V30 parametric viewer conversion
 
-The exact stream key `SCH_3000000_30000` now uses
-`onshape-sch30000-r3` (44 types / 356 field groups). This extends the existing
+The exact stream key `SCH_3000000_30000` used
+`onshape-sch30000-r3` (44 types / 356 field groups) for this work; the current
+revision 4 adds the assembly structure and the blend and swept surfaces
+without changing these layouts. Revision 3 extends the existing
 viewer pipeline through source UV curves, intersection curves and trimmed
 analytic/NURBS faces. It does not infer coordinate units.
 

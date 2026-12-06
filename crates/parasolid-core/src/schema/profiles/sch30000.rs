@@ -7,7 +7,16 @@
 //! <https://ww3.cad.de/foren/ubb/uploads/schulze/XT_Format_April_2008_tcm73-62642.pdf>
 //!
 //! Revision 2 adds ellipse and sphere: 24 types / 202 fields. Revision 3 adds
-//! 20 complex-geometry/dependency types: 44 types / 356 fields.
+//! 20 complex-geometry/dependency types: 44 types / 356 fields. Revision 4
+//! adds the types of an assembly saved by another producer under the same
+//! exact key: 50 types / 428 fields. `ASSEMBLY` (10) carries the mesh and
+//! polyline construction lists after its seventh field, as the standard key of
+//! schema 28101 declares it; the stream reads to its terminator with that
+//! layout and with neither the 13006 layout nor the later one that appends the
+//! mesh offset reference. `INSTANCE` (11), `TRANSFORM` (100), `BLENDED_EDGE`
+//! (56), `BLEND_BOUND` (59) and `SWEPT_SURF` (67) keep their reviewed 13006
+//! layouts, which streams of earlier and later schema revisions carry
+//! unchanged.
 //! Names are project-owned. Class 1040 is input-declared; its complete
 //! membership is not claimed. Type 74's generic pointers have no class constraint.
 //! The Rust table is the maintained source; local M8.1 Python/JSON are snapshots.
@@ -18,7 +27,7 @@ use crate::{
 };
 
 // Checked against canonical compiled definitions by the development harness.
-const PROFILE_SHA256: &str = "67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb4255b153960b7bf4";
+const PROFILE_SHA256: &str = "92568f54104ca787ce2f5c152403b4438a100c0f026634f96147c9c2c6ef1cda";
 
 /// Construct the verified subset profile for `SCH_3000000_30000`.
 ///
@@ -31,8 +40,8 @@ const PROFILE_SHA256: &str = "67e0f3f90c9025c16269c0b03d2365834d949797e1f4c0eb42
 pub fn onshape_sch30000() -> Result<BuiltinSchemaProfile, ParseError> {
     BuiltinSchemaProfile::new(
         BuiltinProfileMetadata {
-            profile_id: "onshape-sch30000-r3".to_owned(),
-            revision: 3,
+            profile_id: "onshape-sch30000-r4".to_owned(),
+            revision: 4,
             provider_schema: "30000".to_owned(),
             producer_scope: "Onshape".to_owned(),
             coverage: BuiltinProfileCoverage::VerifiedSubset,
@@ -460,5 +469,34 @@ fn definitions() -> Vec<TypeDefinition> {
         204,
         vec![field("uv_kind", U, 0, 0), field("values", F, 0, 1)],
     ));
+    // Revision 4: the assembly structure and the blend and swept surfaces of
+    // the reviewed 13006 set. V30 inserts the mesh and polyline construction
+    // lists after the construction points of ASSEMBLY, as it does for BODY.
+    let reviewed = super::assembly_definitions()
+        .into_iter()
+        .chain(
+            super::icad_legacy::reviewed_extra_definitions()
+                .into_iter()
+                .filter(|d| [56, 59].contains(&d.node_type)),
+        )
+        .chain(
+            super::solidworks::solidworks_definitions()
+                .into_iter()
+                .filter(|d| d.node_type == 67),
+        );
+    for mut definition in reviewed {
+        definition.name = format!("onshape_type_{}", definition.node_type);
+        "V30 assembly structure and blend or swept surface".clone_into(&mut definition.description);
+        if definition.node_type == 10 {
+            definition.fields.splice(
+                7..7,
+                [
+                    field("construction_mesh", P, 1006, 0),
+                    field("construction_polyline", P, 1008, 0),
+                ],
+            );
+        }
+        result.push(definition);
+    }
     result
 }

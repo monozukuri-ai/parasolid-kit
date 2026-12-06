@@ -45,7 +45,7 @@ def test_v30_geometry_roles_and_text_binary_agree(case):
             data = spcurve(encoding, patch=patch)
         result = read_brep(v30(data, encoding, intersection_delta=case == "intersection"))
         assert result.brep.complete
-        assert result.document.schema_resolution.profile_revision == 3
+        assert result.document.schema_resolution.profile_revision == 4
         if case == "intersection":
             curve = result.brep.curves[0].definition
             assert [p.to_tuple() for p in curve.chart_points] == [(-0.011, 0, 0), (0.019, 0, 0)]

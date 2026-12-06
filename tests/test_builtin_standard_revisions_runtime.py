@@ -3,9 +3,10 @@
 Schema 31001 as a standard key (the edits of the 32001 standard key), the
 assembly structure under schema 28101 and the types added to the 15003 and
 20000 profiles; then schemas 37102 and 12103 as standard keys, the assembly
-structure under schema 9008 and the embedded key of schema 35002. Codes and
-ordinals are authored here independently of the runtime profile declarations;
-only these synthetic fixtures choose the keys.
+structure under schema 9008 and the embedded key of schema 35002; then schema
+18007 as a standard key and the assembly structure under schema 30000. Codes
+and ordinals are authored here independently of the runtime profile
+declarations; only these synthetic fixtures choose the keys.
 """
 
 import pytest
@@ -62,6 +63,16 @@ STANDARD_9008 = {
     10: "dpppppppffpppupup",
     11: "dpuppppppp",
     100: "dppp" + "f" * 9 + "vfdv",
+}
+
+
+# Schema 18007 keeps the 13006 BODY (23 fields) and REGION (seven) and writes
+# the list header in the revised layout of the neighbouring standard keys.
+STANDARD_18007 = {
+    **CODES,
+    12: BODIES["SCH_1700000_16100"][0],
+    19: "dpppppc",
+    70: "dulpppdddpp",
 }
 
 
@@ -307,6 +318,78 @@ def test_the_embedded_key_of_schema_35002_reads_an_authored_wire_body(encoding, 
     assert [p.position for p in model.points] == [Vector3(2.0, -1.0, 3.0), Vector3(5.0, 3.0, 3.0)]
 
 
+@pytest.mark.parametrize("encoding", ["x_t", "x_b"])
+@pytest.mark.parametrize(
+    ("key", "profile"),
+    [
+        ("SCH_3000000_30000", "onshape-sch30000-r4"),
+        # Another build of the schema resolves through the family.
+        ("SCH_3000999_30000", "family-30000"),
+    ],
+)
+def test_schema_30000_maps_an_authored_assembly(encoding, key, profile):
+    # Schema 30000 writes the wire body and the assembly as schema 28101 does:
+    # ASSEMBLY carries the mesh and polyline construction lists (19 fields),
+    # so every role after them sits two ordinals later than under 13006.
+    data = records_fixture(encoding, key, assembly_28101(), STANDARD_28101, embedded=False)
+    doc = parse(encoding, data)
+    assert doc.schema_resolution.profile_id == profile
+    assert all(s.definition.source.value == "base" and not s.edits for s in doc.schemas)
+    assembly = next(s for s in doc.schemas if s.definition.node_type == 10)
+    assert len(assembly.definition.fields) == 19
+    assert [f.pointer_class for f in assembly.definition.fields][7:9] == [1006, 1008]
+    model = map_brep(doc)
+    assert model.complete and model.topology.valid
+    assert len(model.bodies) == 1
+    (root,) = model.assemblies
+    assert (root.kind, root.size_resolution, root.linear_resolution) == (
+        AssemblyKind.COLLECTIVE,
+        1e3,
+        1e-8,
+    )
+    assert root.instances == (0,)
+    (placed,) = model.instances
+    assert (placed.part_kind, placed.part, placed.assembly, placed.negative) == (
+        InstancePartKind.BODY,
+        0,
+        0,
+        False,
+    )
+    transform = placed.transform
+    assert transform is not None
+    assert transform.rotation == ((0, -1, 0), (1, 0, 0), (0, 0, 1))
+    assert transform.translation == Vector3(1.0, 2.0, 3.0)
+    assert transform.apply(Vector3(1.0, 0.0, 0.0)) == Vector3(1.0, 3.0, 3.0)
+
+
+@pytest.mark.parametrize("encoding", ["x_t", "x_b"])
+@pytest.mark.parametrize(
+    ("key", "profile"),
+    [
+        ("SCH_1800000_18007", "parasolid-1800000-18007-r1"),
+        # Another build of the schema resolves through the family.
+        ("SCH_1800121_18007", "family-18007"),
+    ],
+)
+def test_schema_18007_reads_an_authored_wire_body(encoding, key, profile):
+    # The wire of the 16100 standard key and one list header in the revised
+    # layout; BODY keeps its 23 fields of schema 13006.
+    records = [*wire_records("SCH_1700000_16100"), (70, 12, {})]
+    doc = parse(encoding, records_fixture(encoding, key, records, STANDARD_18007, embedded=False))
+    assert doc.schema_resolution.schema_key == key
+    assert doc.schema_resolution.profile_id == profile
+    assert all(s.definition.source.value == "base" and not s.edits for s in doc.schemas)
+    body = next(s for s in doc.schemas if s.definition.node_type == 12)
+    assert len(body.definition.fields) == 23
+    header = next(s for s in doc.schemas if s.definition.node_type == 70)
+    assert [f.field_type.value for f in header.definition.fields] == list("dulpppdddpp")
+    model = map_brep(doc)
+    assert model.complete and model.topology.valid
+    assert (model.bodies[0].size_resolution, model.bodies[0].linear_resolution) == (1e-6, 1e-8)
+    assert [p.position for p in model.points] == [Vector3(2.0, -1.0, 3.0), Vector3(5.0, 3.0, 3.0)]
+    assert model.curves[0].definition.direction == Vector3(0.6, 0.8, 0.0)
+
+
 def test_revised_profiles_list_their_added_types():
     profiles = {p.profile_id: p for p in builtin_profiles()}
     # 15003 +UNICODE_VALUES, then +SWEPT_SURF, TRIMMED_CURVE and the SP_CURVE
@@ -326,6 +409,7 @@ def test_revised_profiles_list_their_added_types():
         "icad-2901000-28101-r2",
         "microstation-901297-9008-r1",
         "inventor-2600169-25001-r1",
+        "onshape-sch30000-r3",
     ):
         assert retired not in profiles
     # The standard keys of schemas 37102 and 12103 and the embedded key of
@@ -350,3 +434,14 @@ def test_revised_profiles_list_their_added_types():
     # multi-part transmit block among them.
     assert profiles["microstation-901297-9008-r2"].type_count == 51
     assert profiles["inventor-2600169-25001-r2"].type_count == 45
+    # 30000 +the assembly structure and the blend and swept surfaces; the
+    # standard key of schema 18007 anchors a family of one member.
+    assert profiles["onshape-sch30000-r4"].type_count == 50
+    assert [m.profile_id for m in profiles["family-30000"].members] == ["onshape-sch30000-r4"]
+    new = profiles["parasolid-1800000-18007-r1"]
+    assert (new.provider_schema, new.schema_keys, new.type_count) == (
+        "18007",
+        ("SCH_1800000_18007",),
+        39,
+    )
+    assert [m.profile_id for m in profiles["family-18007"].members] == [new.profile_id]

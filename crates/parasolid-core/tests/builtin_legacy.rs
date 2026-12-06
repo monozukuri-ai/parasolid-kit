@@ -392,6 +392,63 @@ fn schema_12103_and_37102_layouts_follow_their_streams() -> Result<()> {
 }
 
 #[test]
+fn schema_18007_takes_the_list_edit_and_keeps_the_13006_body() -> Result<()> {
+    let registry = BuiltinProfileRegistry::compiled()?;
+    let profiles = legacy_standard_keys()?;
+    let profile = profiles
+        .iter()
+        .find(|item| item.metadata().profile_id == "parasolid-1800000-18007-r1")
+        .ok_or("18007 profile")?;
+    assert_eq!(profile.metadata().provider_schema, "18007");
+    assert_eq!(profile.metadata().revision, 1);
+    assert_eq!(profile.definitions().len(), 39);
+
+    // The list header of the neighbouring standard keys, with BODY and the
+    // pointer block in their 13006 layouts.
+    assert_eq!(codes(profile, 70).as_deref(), Some("dulpppdddpp"));
+    assert_eq!(
+        codes(profile, 12).as_deref(),
+        Some("dppppppffpppupuuppppppp")
+    );
+    assert_eq!(codes(profile, 74).as_deref(), Some("dpp"));
+    let earlier = registry
+        .profile("icad-1700000-16100-r2")
+        .ok_or("16100 profile")?;
+    let later = registry
+        .profile("icad-1901000-19008-r2")
+        .ok_or("19008 profile")?;
+    let base = registry.profile("family-13006").ok_or("family 13006")?;
+    for definition in profile.definitions() {
+        let reviewed = if definition.node_type == 70 {
+            earlier.definition(70)
+        } else {
+            base.definition(definition.node_type)
+        };
+        if let Some(reviewed) = reviewed {
+            assert_eq!(
+                definition.fields, reviewed.fields,
+                "type {}",
+                definition.node_type
+            );
+        }
+    }
+    // The 19008 standard key shares the list header and edits the other two.
+    assert_eq!(codes(later, 70), codes(profile, 70));
+    assert_eq!(
+        codes(later, 12).as_deref(),
+        Some("dppppppffpppupuupppppppdppp")
+    );
+    assert_eq!(codes(later, 74).as_deref(), Some("ddpp"));
+
+    // Another build of the schema resolves through the family.
+    let provider = registry
+        .provider_for_key(&SchemaKey::parse("SCH_1800121_18007")?)
+        .ok_or("provider")?;
+    assert_eq!(provider.profile().metadata().profile_id, "family-18007");
+    Ok(())
+}
+
+#[test]
 fn every_legacy_profile_has_its_canonical_hash() -> Result<()> {
     let mut mismatches = Vec::new();
     for profile in legacy_standard_keys()? {

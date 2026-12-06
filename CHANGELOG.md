@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Two more standard keys read. A transmit file under `SCH_1800000_18007` has a
+  profile (`parasolid-1800000-18007-r1`, family `18007`): the revised list
+  header of the neighbouring standard keys with the 13006 `BODY` and pointer
+  block. The V30 profile is revised to `onshape-sch30000-r4` with the node
+  types that an assembly saved by another producer under `SCH_3000000_30000`
+  carries: the assembly structure (`ASSEMBLY` with the mesh and polyline
+  construction lists, `INSTANCE`, `TRANSFORM`), `BLENDED_EDGE`, `BLEND_BOUND`
+  and `SWEPT_SURF`. Documents that resolved through revision 3 decode and map
+  as before; their provenance reports revision 4 and its digest. The registry
+  holds 64 exact profiles and 43 families.
+
 - `to_occt(..., measure=False)` (`OcctConversionOptions.measure`) leaves the
   built shape unmeasured: `BRepCheck` still establishes `occt_valid`, the
   report's metrics are empty and the source metrics are not compared. The

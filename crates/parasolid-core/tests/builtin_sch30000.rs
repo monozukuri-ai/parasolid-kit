@@ -158,7 +158,7 @@ fn variable_example(node_type: u16, count: usize) -> Result<(Vec<u8>, Vec<u8>, V
 #[test]
 fn compiled_registry_preserves_the_verified_v30_exact_key() -> Result<()> {
     let registry = BuiltinProfileRegistry::compiled()?;
-    assert_eq!(registry.len(), 63);
+    assert_eq!(registry.len(), 64);
     let key = SchemaKey::parse(KEY)?;
     let provider = registry
         .provider_for_key(&key)
@@ -204,8 +204,8 @@ fn compiled_registry_preserves_the_verified_v30_exact_key() -> Result<()> {
 #[test]
 fn explicit_profile_has_exact_scope_and_stable_hash() -> Result<()> {
     let profile = onshape_sch30000()?;
-    assert_eq!(profile.metadata().profile_id, "onshape-sch30000-r3");
-    assert_eq!(profile.metadata().revision, 3);
+    assert_eq!(profile.metadata().profile_id, "onshape-sch30000-r4");
+    assert_eq!(profile.metadata().revision, 4);
     assert_eq!(
         profile.metadata().coverage,
         BuiltinProfileCoverage::VerifiedSubset
@@ -214,10 +214,10 @@ fn explicit_profile_has_exact_scope_and_stable_hash() -> Result<()> {
         profile.metadata().profile_sha256,
         support::profile_hash(&profile)?
     );
-    assert_eq!(profile.definitions().count(), 44);
+    assert_eq!(profile.definitions().count(), 50);
     assert_eq!(
         profile.definitions().map(|d| d.fields.len()).sum::<usize>(),
-        356
+        428
     );
     assert_eq!(
         profile
@@ -239,11 +239,60 @@ fn explicit_profile_has_exact_scope_and_stable_hash() -> Result<()> {
     assert!(matches!(
         doc.schema_provider,
         SchemaProviderResolution::Builtin {
-            profile_revision: 3,
+            profile_revision: 4,
             coverage: BuiltinProfileCoverage::VerifiedSubset,
             ..
         }
     ));
+    Ok(())
+}
+
+#[test]
+fn revision_4_declares_the_assembly_structure_and_the_blend_and_swept_surfaces() -> Result<()> {
+    let profile = onshape_sch30000()?;
+    let codes = |node_type: u16| {
+        profile.definition(node_type).map(|definition| {
+            definition
+                .fields
+                .iter()
+                .map(|field| field.field_type.code())
+                .collect::<String>()
+        })
+    };
+    // ASSEMBLY: the 13006 layout with the mesh and polyline construction
+    // lists after its seventh field (19 fields), without the mesh offset
+    // reference that later revisions append.
+    assert_eq!(codes(10).as_deref(), Some("dpppppppppffpppupup"));
+    let assembly = profile.definition(10).ok_or("ASSEMBLY")?;
+    for (ordinal, name, class) in [
+        (6, "construction_points", 29),
+        (7, "construction_mesh", 1006),
+        (8, "construction_polyline", 1008),
+        (9, "key_ref", 102),
+        (12, "instances", 11),
+        (18, "sub_instances", 11),
+    ] {
+        assert_eq!(assembly.fields[ordinal].name, name, "field {ordinal}");
+        assert_eq!(
+            assembly.fields[ordinal].pointer_class, class,
+            "field {ordinal}"
+        );
+    }
+    assert_eq!(assembly.fields[10].name, "size_precision");
+    assert_eq!(assembly.fields[17].name, "assembly_kind");
+
+    // Without the two inserted lists the layout is the reviewed 13006 one,
+    // and the other added types keep their reviewed 13006 layouts.
+    let registry = BuiltinProfileRegistry::compiled()?;
+    let base = registry.profile("family-13006").ok_or("family 13006")?;
+    let reviewed = base.definition(10).ok_or("13006 ASSEMBLY")?;
+    assert_eq!(assembly.fields[..7], reviewed.fields[..7]);
+    assert_eq!(assembly.fields[9..], reviewed.fields[7..]);
+    for node_type in [11, 56, 59, 67, 100] {
+        let declared = profile.definition(node_type).ok_or("declared type")?;
+        let reviewed = base.definition(node_type).ok_or("13006 type")?;
+        assert_eq!(declared.fields, reviewed.fields, "type {node_type}");
+    }
     Ok(())
 }
 
@@ -485,7 +534,7 @@ fn near_and_embedded_keys_are_rejected_even_without_data_records() -> Result<()>
 
 #[test]
 fn uncovered_types_are_not_inferred_from_payloads() -> Result<()> {
-    for node_type in [11, 110, 205] {
+    for node_type in [60, 110, 205] {
         let (xt, xb) = pair(node_type, None, b"12 1 187 ", &[0; 12])?;
         reject_pair(
             &xt,

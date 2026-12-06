@@ -36,8 +36,8 @@ def test_family_listing_follows_the_exact_profiles():
     profiles = builtin_profiles()
     exact = [p for p in profiles if p.coverage == "verified_subset"]
     families = [p for p in profiles if p.coverage == "family_inferred"]
-    assert len(exact) == 63
-    assert len(families) == 42
+    assert len(exact) == 64
+    assert len(families) == 43
     by_id = {p.profile_id: p for p in profiles}
     assert len(by_id) == len(profiles)
     for profile in exact:
@@ -81,8 +81,8 @@ def test_family_listing_follows_the_exact_profiles():
         210,
         211,
     )
-    assert by_id["family-30000"].members[0].profile_id == "onshape-sch30000-r3"
-    assert by_id["family-30000"].to_dict()["members"][0]["profile_id"] == "onshape-sch30000-r3"
+    assert by_id["family-30000"].members[0].profile_id == "onshape-sch30000-r4"
+    assert by_id["family-30000"].to_dict()["members"][0]["profile_id"] == "onshape-sch30000-r4"
 
 
 def test_schema_key_family_drops_the_modeller_component():
@@ -137,7 +137,7 @@ def test_cli_check_reports_the_family(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Profile: family-30000 (revision 1, family_inferred)" in out
     assert "Schema family: 30000" in out
-    assert "onshape-sch30000-r3" in out
+    assert "onshape-sch30000-r4" in out
     assert main(["check", str(path), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["summary"]["schema_resolution"]["coverage"] == "family_inferred"
