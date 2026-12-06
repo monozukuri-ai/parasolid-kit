@@ -31,7 +31,7 @@ from .geometry import (
     TrimmedCurve,
 )
 from .model import BrepModel
-from .topology import Vector3
+from .topology import Sense, Vector3
 
 
 class GeometryEvaluationError(_OperationError):
@@ -335,6 +335,27 @@ def _reference(items, entity_id, role, field):
     return matches[0]
 
 
+def _closed_basis_range(basis, model, evaluate):
+    if isinstance(basis, (CircleCurve, EllipseCurve)):
+        return 0.0, 2 * pi
+    on_surface = isinstance(basis, SurfaceParametricCurve)
+    if on_surface:
+        basis = _reference(
+            model.curves, basis.parameter_curve, "SP_CURVE parameter curve", "parameter_curve"
+        ).definition
+    if isinstance(basis, NurbsCurve) and (basis.closed or on_surface):
+        knots = _knots(
+            basis.degree, basis.control_vertex_count, basis.knots, basis.knot_multiplicities
+        )
+        first, last = knots[basis.degree], knots[basis.control_vertex_count]
+        if basis.closed:
+            return first, last
+        a, b = evaluate(first).point, evaluate(last).point
+        if hypot(*(x - y for x, y in zip(a, b, strict=True))) <= 1e-12:
+            return first, last
+    return None
+
+
 def _trim_evaluator(definition, model, seen, prepare):
     if len(seen) >= 64:
         raise GeometryEvaluationError(
@@ -360,6 +381,14 @@ def _trim_evaluator(definition, model, seen, prepare):
     basis = _reference(model.curves, definition.basis_curve, "trimmed basis curve", "basis_curve")
     evaluate = prepare(basis, model, (*seen, definition.basis_curve))
 
+    full_range = None
+    if start == end and definition.start_point == definition.end_point:
+        full_range = _closed_basis_range(basis.definition, model, evaluate)
+        if full_range is not None:
+            first, last = full_range
+            period = last - first
+            end = start - period if basis.sense is Sense.NEGATIVE else start + period
+
     def trimmed(t):
         if not min(start, end) <= t <= max(start, end):
             raise GeometryEvaluationError(
@@ -368,6 +397,8 @@ def _trim_evaluator(definition, model, seen, prepare):
                 field="parameter",
                 details={"parameter": t, "minimum": min(start, end), "maximum": max(start, end)},
             )
+        if full_range is not None and not first <= t <= last:
+            t = first + (t - first) % period
         return evaluate(t)
 
     return trimmed

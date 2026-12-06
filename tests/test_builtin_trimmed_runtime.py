@@ -5,7 +5,15 @@ import struct
 
 import pytest
 
-from parasolid_kit import ParseError, compare_documents, parse_xb, parse_xt, read_brep, write_xb
+from parasolid_kit import (
+    ParseError,
+    compare_documents,
+    evaluate_curve,
+    parse_xb,
+    parse_xt,
+    read_brep,
+    write_xb,
+)
 from parasolid_kit.brep import TrimmedCurve
 from parasolid_kit.schema import SchemaSource
 from tests.support.parasolid_schema import embedded_field, positive_integer
@@ -24,6 +32,7 @@ def trimmed(
     end=0.027,
     coordinate=0.011,
     stored_parameters=True,
+    circle=False,
 ):
     data = bytearray(general_body(encoding, key)[:-4])
     seen = {12}
@@ -86,23 +95,42 @@ def trimmed(
     for index, a, b in [(3, start, end), (4, -0.019, 0.031)]:
         if basis_sense == "-":
             a, b = b, a
+        if circle:
+            point_a = [coordinate * math.cos(a), 0.011 * math.sin(a), 0]
+            point_b = [0.011 * math.cos(b), 0.011 * math.sin(b), 0]
+        else:
+            point_a = [coordinate, -0.017, a + 0.023]
+            point_b = [0.011, -0.017, b + 0.023]
         record(
             133,
             index,
             [
                 *common(index, sense),
                 ("p", [basis]),
-                ("v", [coordinate, -0.017, a + 0.023]),
-                ("v", [0.011, -0.017, b + 0.023]),
+                ("v", point_a),
+                ("v", point_b),
                 ("f", [a if stored_parameters else None]),
                 ("f", [b if stored_parameters else None]),
             ],
         )
-    record(
-        30,
-        2,
-        [*common(2, basis_sense), ("v", [0.011, -0.017, 0.023]), ("v", [0, 0, 1])],
-    )
+    if circle:
+        record(
+            31,
+            2,
+            [
+                *common(2, basis_sense),
+                ("v", [0, 0, 0]),
+                ("v", [0, 0, 1]),
+                ("v", [1, 0, 0]),
+                ("f", [0.011]),
+            ],
+        )
+    else:
+        record(
+            30,
+            2,
+            [*common(2, basis_sense), ("v", [0.011, -0.017, 0.023]), ("v", [0, 0, 1])],
+        )
     data.extend(b"1 0 " if encoding == "x_t" else bytes([0, 1, 0, 1]))
     return bytes(data)
 
@@ -250,3 +278,17 @@ def test_v13_trim_has_the_same_semantics_without_embedded_markers(basis_sense):
         assert len(parser(data).nodes) == 4
         with pytest.raises(ParseError):
             read_brep(data)
+
+
+@pytest.mark.parametrize("encoding", ["x_t", "x_b"])
+@pytest.mark.parametrize("sense", ["+", "-"])
+def test_closed_circle_trim_with_equal_parameters(encoding, sense):
+    data = trimmed(encoding, circle=True, start=0, end=0, basis_sense=sense)
+    result = read_brep(data)
+    trim = next(c.definition for c in result.brep.curves if c.source.node_index == 3)
+    assert trim.start_point == trim.end_point
+    assert trim.start_parameter == trim.end_parameter == 0
+    half_turn = math.pi if sense == "+" else -math.pi
+    assert evaluate_curve(trim, half_turn, model=result.brep).point.x == pytest.approx(-0.011)
+    with pytest.raises(ParseError):
+        read_brep(trimmed(encoding, circle=True, start=0, end=0, coordinate=0.012))

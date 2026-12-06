@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import pi, sqrt
+from math import isfinite, pi, sqrt
 
 from ...brep.geometry import (
     CircleCurve,
@@ -96,6 +96,12 @@ class TopologyBuilder:
         self._stage_faces: tuple[Face, ...] | None = None
         self._surface_uses: Counter[int | None] | None = None
         self.bodies = {item.id: item for item in model.bodies}
+        self.edge_resolutions = {
+            edge: body.linear_resolution for body in model.bodies for edge in body.edges
+        }
+        self.vertex_resolutions = {
+            vertex: body.linear_resolution for body in model.bodies for vertex in body.vertices
+        }
         self.regions = {item.id: item for item in model.regions}
         self.shells = {item.id: item for item in model.shells}
         self.faces = {item.id: item for item in model.faces}
@@ -251,7 +257,33 @@ class TopologyBuilder:
             "partial_bodies": tuple(dict.fromkeys(self.partial_bodies)),
         }
 
+    def _source_tolerance(self, entity, resolution):
+        from OCP.Precision import Precision
+
+        tolerance = entity.tolerance or 0.0
+        if not isfinite(tolerance) or tolerance < 0:
+            raise ValueError(
+                f"{type(entity).__name__.lower()} {entity.id} has an invalid tolerance"
+            )
+        return max(Precision.Confusion_s(), max(resolution or 0.0, tolerance) * self.geometry.scale)
+
+    def _edge_tolerance(self, edge):
+        return self._source_tolerance(edge, self.edge_resolutions.get(edge.id))
+
+    def _endpoint_tolerances(self, edge):
+        edge_tolerance = self._edge_tolerance(edge)
+        return tuple(
+            max(
+                edge_tolerance,
+                self._source_tolerance(self.vertices[v], self.vertex_resolutions.get(v)),
+            )
+            for v in (edge.start_vertex, edge.end_vertex)
+        )
+
     def _build_vertices(self) -> None:
+        from OCP.BRep import BRep_Builder
+
+        builder = BRep_Builder()
         point_uses: dict[int, int] = {}
         for vertex in self.model.vertices:
             point_uses[vertex.point] = point_uses.get(vertex.point, 0) + 1
@@ -260,6 +292,9 @@ class TopologyBuilder:
                 continue
             point = self.points[vertex.point]
             shape = self.geometry.make_vertex(point.position)
+            builder.UpdateVertex(
+                shape, self._source_tolerance(vertex, self.vertex_resolutions.get(vertex.id))
+            )
             self.vertex_shapes[vertex.id] = shape
             self._record(SourceEntityKind.VERTEX, vertex.id, vertex.source, shape)
             relation = (
@@ -292,6 +327,7 @@ class TopologyBuilder:
                 self.vertex_shapes[end.id],
                 self.points[start.point].position,
                 self.points[end.point].position,
+                endpoint_tolerances=self._endpoint_tolerances(edge),
             )
         else:
             start = None if edge.start_vertex is None else self.vertices[edge.start_vertex]
@@ -303,6 +339,9 @@ class TopologyBuilder:
                 None if start is None else self.points[start.point].position,
                 None if end is None else self.points[end.point].position,
                 resolve_basis=self._curve_geometry,
+                endpoint_tolerances=self._endpoint_tolerances(edge)
+                if start is not None and end is not None
+                else None,
             )
 
     def _build_cylinder_faces(self) -> None:

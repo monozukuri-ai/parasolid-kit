@@ -16,6 +16,7 @@ from parasolid_kit.interop.occt import (
     to_occt,
 )
 from tests._occt_fixtures import (
+    make_analytic_curve_sheet_model,
     make_box_model,
     make_cylinder_hole_model,
     make_vertex_bounded_arc_sheet_model,
@@ -299,3 +300,52 @@ def test_source_metric_disagreement_fails_with_measured_partial_report() -> None
     assert captured.value.report.occt_valid is True
     assert captured.value.report.conversion_complete is False
     assert captured.value.report.metrics.volume == 24000.0
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OCP is not installed")
+@pytest.mark.parametrize("declared_by", ["body", "vertex", "edge"])
+def test_trimmed_edge_respects_local_source_tolerance(declared_by):
+    model = make_analytic_curve_sheet_model(CurveKind.TRIMMED)
+    point = model.points[0]
+    # Move the vertex along the sheet's straight edge, off its trimmed semicircle.
+    offset = 3.3e-6
+    model = replace(
+        model,
+        points=(
+            replace(point, position=replace(point.position, x=point.position.x + offset)),
+            model.points[1],
+        ),
+    )
+    if declared_by == "body":
+        model = replace(model, bodies=(replace(model.bodies[0], linear_resolution=1e-5),))
+    elif declared_by == "vertex":
+        model = replace(
+            model, vertices=(replace(model.vertices[0], tolerance=1e-5), model.vertices[1])
+        )
+    else:
+        model = replace(model, edges=(replace(model.edges[0], tolerance=1e-5), model.edges[1]))
+    report = to_occt(model, source_unit="mm", measure=False).report
+    assert report.conversion_complete and report.occt_valid
+    end = model.points[1]
+    error = offset if declared_by == "vertex" else 2e-5
+    outside = replace(end, position=replace(end.position, x=end.position.x + error))
+    with pytest.raises(OcctConversionError, match="end point differs"):
+        to_occt(replace(model, points=(model.points[0], outside)), source_unit="mm", measure=False)
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OCP is not installed")
+def test_line_edge_checks_each_vertex_against_its_own_tolerance():
+    from OCP.BRep import BRep_Builder
+
+    from parasolid_kit import LineCurve
+    from parasolid_kit.interop.occt.geometry import GeometryFactory
+
+    factory = GeometryFactory(OcctConversionOptions(source_unit="m", target_unit="mm"))
+    line = LineCurve(Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.0, 0.0))
+    start, end = Vector3(0.0, 3.3e-9, 0.0), Vector3(0.01, 0.0, 0.0)
+    v1, v2 = factory.make_vertex(start), factory.make_vertex(end)
+    BRep_Builder().UpdateVertex(v1, 0.01)
+    assert not factory.make_line_edge(line, v1, v2, start, end).IsNull()
+    end = replace(end, y=3.3e-9)
+    with pytest.raises(ValueError, match="end vertex"):
+        factory.make_line_edge(line, v1, factory.make_vertex(end), start, end)

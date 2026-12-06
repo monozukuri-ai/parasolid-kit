@@ -91,6 +91,46 @@ pub fn map_xt_brep_with_diagnostic_limit(
     .map()
 }
 
+/// Clamped UV splines interpolate their end poles. Their image can close even
+/// with distinct UV endpoints, e.g. u = 0 and 2π on a cylinder.
+#[allow(clippy::float_cmp)] // A non-angular coordinate must agree exactly.
+fn crosses_angular_seam(uv: &NurbsCurve, support: &SurfaceKind) -> bool {
+    let periodic = match support {
+        SurfaceKind::Cylinder { .. } | SurfaceKind::Cone { .. } | SurfaceKind::Sphere { .. } => {
+            [true, false]
+        }
+        SurfaceKind::Torus { .. } => [true, true],
+        SurfaceKind::Spun { .. } => [false, true],
+        _ => return false,
+    };
+    let clamped = uv.degree + 1;
+    if uv.knot_multiplicities.first() != Some(&clamped)
+        || uv.knot_multiplicities.last() != Some(&clamped)
+    {
+        return false;
+    }
+    let first = &uv.control_vertices[0];
+    let last = &uv.control_vertices[uv.control_vertices.len() - 1];
+    periodic.into_iter().enumerate().all(|(axis, angular)| {
+        let coordinate = |pole: &[f64]| {
+            if uv.rational {
+                pole[axis] / pole[2]
+            } else {
+                pole[axis]
+            }
+        };
+        let (a, b) = (coordinate(first), coordinate(last));
+        if a == b {
+            return true;
+        }
+        let turns = (b - a) / std::f64::consts::TAU;
+        angular
+            && turns.is_finite()
+            && turns.round() != 0.0
+            && (turns - turns.round()).abs() <= 1e-12
+    })
+}
+
 fn validate_diagnostic_limit(max_diagnostics: usize) -> Result<(), ParseError> {
     if max_diagnostics == 0 {
         return Err(ParseError::invalid_limit("max_diagnostics", 0));
@@ -254,6 +294,7 @@ impl<'a> Mapper<'a> {
         for index in self.ordered_indices(&self.ids.surfaces) {
             surfaces.push(self.map_surface(index)?);
         }
+        self.validate_closed_trims(&curves, &surfaces)?;
         let mut attributes = Vec::with_capacity(self.ids.attributes.len());
         for index in self.ordered_indices(&self.ids.attributes) {
             attributes.push(self.map_attribute(index)?);
@@ -1199,7 +1240,51 @@ impl<'a> Mapper<'a> {
         })
     }
 
-    #[allow(clippy::float_cmp)] // Equal parameters are forbidden, however short a valid trim is.
+    #[allow(clippy::float_cmp)] // Only exactly equal parameters encode a whole turn.
+    fn validate_closed_trims(
+        &self,
+        curves: &[CurveGeometry],
+        surfaces: &[SurfaceGeometry],
+    ) -> Result<(), ParseError> {
+        for curve in curves {
+            let CurveKind::Trimmed {
+                basis_curve,
+                start_parameter,
+                end_parameter,
+                ..
+            } = &curve.kind
+            else {
+                continue;
+            };
+            if start_parameter != end_parameter {
+                continue;
+            }
+            // IDs are assigned densely in the order used to map each entity table.
+            let closed = match &curves[*basis_curve as usize].kind {
+                CurveKind::Circle { .. } | CurveKind::Ellipse { .. } => true,
+                CurveKind::Nurbs(spline) => spline.closed,
+                CurveKind::SurfaceParametric {
+                    surface,
+                    parameter_curve,
+                    ..
+                } => {
+                    matches!(&curves[*parameter_curve as usize].kind, CurveKind::Nurbs(uv)
+                        if uv.closed || crosses_angular_seam(uv, &surfaces[*surface as usize].kind))
+                }
+                _ => false,
+            };
+            if !closed {
+                return Err(self.invalid_geometry(
+                    self.node(curve.source.node_index)?,
+                    "parm_2",
+                    "equal trim parameters require a closed basis curve",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::float_cmp)] // Exact equality distinguishes a full turn from a short trim.
     fn trimmed_curve(&self, node: &RawNode) -> Result<CurveKind, ParseError> {
         let basis_curve =
             self.required_id(node, "basis_curve", "curve geometry", &self.ids.curves)?;
@@ -1279,14 +1364,14 @@ impl<'a> Mapper<'a> {
             }
         };
         let basis_sense = self.sense(basis, "sense")?;
-        if start_parameter == end_parameter
+        if (start_parameter == end_parameter && start_point != end_point)
             || (basis_sense == Sense::Positive && end_parameter < start_parameter)
             || (basis_sense == Sense::Negative && end_parameter > start_parameter)
         {
             return Err(self.invalid_geometry(
                 node,
                 "parm_2",
-                "trim parameters must be distinct and follow the basis curve sense",
+                "trim parameters must follow the basis sense and may coincide only on a closed trim",
             ));
         }
         Ok(CurveKind::Trimmed {
