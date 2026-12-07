@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- OCCT conversion keeps the failure of an intersection fit together with the
+  support uncertainties it ran with and does not run the same fit again while
+  those are unchanged. A blend whose spine does not converge is asked for by
+  each face, boundary and contact curve that depends on it, and every request
+  repeated the whole refinement before failing the same way; on blend-heavy
+  models these repeats took a noticeable share of the conversion. Shapes,
+  reports and diagnostics are unchanged.
+
 - Read full-turn trims with coincident parameters and points on closed basis
   curves. OCCT preserves their seam and orientation on single-vertex rings.
 - OCCT checks line and trimmed edge endpoints against the owning body's linear

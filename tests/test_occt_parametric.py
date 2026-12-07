@@ -754,3 +754,66 @@ def test_parametric_box_uses_the_source_body_resolution_on_line_edges():
     assert report.conversion_complete and report.occt_valid
     with pytest.raises(OcctConversionError, match="off its curve"):
         to_occt(shifted(3.3e-8), source_unit="m")
+
+
+@pytest.mark.parametrize("failing", ["fit", "refit"])
+def test_failed_intersection_fit_is_not_repeated_for_the_same_inputs(monkeypatch, failing):
+    """A spine that does not converge is asked for by every dependent face."""
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    from parasolid_kit.brep.geometry import IntersectionCurve
+    from parasolid_kit.interop.occt import parametric
+
+    ends = (Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.0, 0.0))
+    continued = (*ends, Vector3(2.0, 0.0, 0.0))
+    calls = []
+
+    def fit(surfaces, points, anchors, tolerance, **options):
+        calls.append((len(points), tuple(options["slack"])))
+        if failing == "fit" or len(points) == len(continued):
+            raise ValueError("intersection refinement did not converge")
+        return object()
+
+    monkeypatch.setattr(parametric, "fit_intersection", fit)
+    definition = IntersectionCurve(
+        surfaces=(1, 2),
+        chart=None,
+        start=None,
+        end=None,
+        intersection_data=None,
+        chart_points=ends,
+        start_points=ends[:1],
+        end_points=ends[1:],
+    )
+    uncertainty = {"value": 0.0}
+    builder = object.__new__(parametric.ParametricTopologyBuilder)
+    builder.curve_geometries = {}
+    builder.curves = {7: SimpleNamespace(definition=definition)}
+    builder.surfaces = {i: SimpleNamespace(definition=object()) for i in (1, 2)}
+    builder.geometry = SimpleNamespace(
+        point=lambda position: position,
+        options=SimpleNamespace(fin_deviation_cap=None),
+    )
+    builder.curve_anchors = defaultdict(list)
+    builder.precision = 1e-6
+    builder.failed_intersections = {}
+    builder.operations = []
+    builder._surface_geometry = lambda surface_id: object()
+    builder._source_periodicity = lambda surface_id: (False, False)
+    builder._support_uncertainty = lambda surface_id: uncertainty["value"]
+    # A blend spine whose chart stops short is refitted through its continuation.
+    builder._spine_extension = lambda *arguments: list(continued)
+
+    for _ in range(3):
+        with pytest.raises(ValueError, match="did not converge"):
+            builder._curve_geometry(7)
+    once = [(4, (0.0, 0.0))] if failing == "fit" else [(4, (0.0, 0.0)), (3, (0.0, 0.0))]
+    assert calls == once
+    assert builder.operations == []
+    # The uncertainty of a support is an input of the fit: with another value
+    # the earlier failure says nothing and the fit runs again.
+    uncertainty["value"] = 0.5
+    with pytest.raises(ValueError, match="did not converge"):
+        builder._curve_geometry(7)
+    assert calls == once + [(count, (0.5, 0.5)) for count, _ in once]

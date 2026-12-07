@@ -175,6 +175,12 @@ class ParametricTopologyBuilder(TopologyBuilder):
         self.geometry_checks = Counter()
         # Curves built by approximation and the deviation each one may carry.
         self.approximated_curves: dict[int, float] = {}
+        # Intersection branches whose fit (or, for a blend spine, whose refit
+        # through its continuation) failed, with the support uncertainties it
+        # ran with and the arguments of the error. Every face, boundary and
+        # contact curve that depends on a blend asks for its spine again; the
+        # same inputs fail the same way, so the fit is not repeated.
+        self.failed_intersections: dict[int, tuple[tuple[float, ...], tuple]] = {}
         self.diagnostics = []
 
     def build(self) -> BuiltTopology:
@@ -502,21 +508,13 @@ class ParametricTopologyBuilder(TopologyBuilder):
             cap = self.geometry.options.fin_deviation_cap
             report = {}
             anchors = self.curve_anchors[curve_id]
-            result = fit_intersection(
-                surfaces,
-                points,
-                anchors,
-                self.precision,
-                periodic=periodic,
-                slack=slack,
-                cap=cap,
-                report=report,
-            )
-            extended = self._spine_extension(curve_id, result, points, surfaces, periodic, slack)
-            if extended is not None:
+            failed = self.failed_intersections.get(curve_id)
+            if failed is not None and failed[0] == tuple(slack):
+                raise ValueError(*failed[1])
+            try:
                 result = fit_intersection(
                     surfaces,
-                    extended,
+                    points,
                     anchors,
                     self.precision,
                     periodic=periodic,
@@ -524,6 +522,28 @@ class ParametricTopologyBuilder(TopologyBuilder):
                     cap=cap,
                     report=report,
                 )
+                extended = self._spine_extension(
+                    curve_id, result, points, surfaces, periodic, slack
+                )
+                if extended is not None:
+                    result = fit_intersection(
+                        surfaces,
+                        extended,
+                        anchors,
+                        self.precision,
+                        periodic=periodic,
+                        slack=slack,
+                        cap=cap,
+                        report=report,
+                    )
+            except ValueError as error:
+                # The fit, the continuation of a blend spine and the refit
+                # read the source model, the supports and their uncertainties
+                # and write nothing to the build. The uncertainties are kept
+                # with the failure and compared before it is reused.
+                self.failed_intersections[curve_id] = (tuple(slack), error.args)
+                raise
+            if extended is not None:
                 self.operations.append("extend_blend_spine_past_chart")
             self.operations.append("intersection_curve_numerical_approximation")
             deviation = report.get("deviation", 0.0)
